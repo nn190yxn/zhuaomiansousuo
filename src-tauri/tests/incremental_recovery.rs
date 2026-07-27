@@ -204,7 +204,11 @@ fn manual_grouping_survives_rename_and_updates_the_rule_path() {
     let original = document_at(&database, &source.id, &original_path);
     assert!(original.file_identity.is_some());
     let details = TopicService::new(&database)
-        .move_documents_to_topic(&[original.id.clone()], None, Some("Curated Proposal"))
+        .move_documents_to_topic(
+            std::slice::from_ref(&original.id),
+            None,
+            Some("Curated Proposal"),
+        )
         .unwrap();
     let curated_topic_id = details
         .iter()
@@ -296,7 +300,11 @@ fn live_hard_link_is_not_mistaken_for_a_manual_document_move() {
     wait_for_terminal(&coordinator, &initial.id);
     let original = document_at(&database, &source.id, &original_path);
     TopicService::new(&database)
-        .move_documents_to_topic(&[original.id.clone()], None, Some("Curated Link"))
+        .move_documents_to_topic(
+            std::slice::from_ref(&original.id),
+            None,
+            Some("Curated Link"),
+        )
         .unwrap();
 
     fs::hard_link(&original_path, &linked_path).unwrap();
