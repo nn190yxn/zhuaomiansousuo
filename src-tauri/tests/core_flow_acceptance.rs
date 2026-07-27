@@ -256,7 +256,11 @@ fn core_metadata_flow_is_accepted_end_to_end() {
     assert_eq!(merged.summary.document_count, 3);
     assert_eq!(merged.summary.display_name, "Portfolio Curated");
     let split = topics
-        .move_documents_to_topic(&[budget_document.id.clone()], None, Some("Budget Split"))
+        .move_documents_to_topic(
+            std::slice::from_ref(&budget_document.id),
+            None,
+            Some("Budget Split"),
+        )
         .unwrap();
     let portfolio = split
         .iter()
