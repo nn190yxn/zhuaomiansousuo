@@ -267,7 +267,10 @@ mod tests {
         service.reveal_document("document-a").unwrap();
 
         let expected = fs::canonicalize(document_path).unwrap();
-        assert_eq!(*adapter.opened.lock().unwrap(), [expected.clone()]);
+        assert_eq!(
+            adapter.opened.lock().unwrap().as_slice(),
+            std::slice::from_ref(&expected)
+        );
         assert_eq!(*adapter.revealed.lock().unwrap(), [expected]);
     }
 

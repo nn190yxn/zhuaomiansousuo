@@ -345,7 +345,7 @@ mod system_backend {
             let rectangle = rectangle(viewport);
             unsafe {
                 initializer
-                    .Initialize(PCWSTR(path_wide.as_ptr()), STGM_READ.0 as u32)
+                    .Initialize(PCWSTR(path_wide.as_ptr()), STGM_READ.0)
                     .map_err(|_| host_unavailable())?;
                 handler
                     .SetWindow(HWND(parent_window as *mut c_void), &rectangle)
