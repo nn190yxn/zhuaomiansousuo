@@ -70,9 +70,12 @@ jobs:
       - name: Stage installers and checksums
         shell: pwsh
         run: |
+          $version = (Get-Content package.json | ConvertFrom-Json).version
+          $exe = Get-ChildItem "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe" | Select-Object -First 1
+          $msi = Get-ChildItem "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi/*.msi" | Select-Object -First 1
           New-Item -ItemType Directory -Force release-assets | Out-Null
-          Copy-Item "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe" release-assets
-          Copy-Item "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi/*.msi" release-assets
+          Copy-Item $exe.FullName "release-assets/document-index_${version}_x64-setup.exe"
+          Copy-Item $msi.FullName "release-assets/document-index_${version}_x64_zh-CN.msi"
           Get-ChildItem release-assets -File | ForEach-Object {
             $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
             "$hash  $($_.Name)"
@@ -81,7 +84,7 @@ jobs:
       - name: Upload Windows installers
         uses: actions/upload-artifact@v4
         with:
-          name: document-index-windows-installers-0.1.0
+          name: document-index-windows-installers
           path: release-assets/*
           if-no-files-found: error
           retention-days: 14
@@ -98,7 +101,7 @@ jobs:
       - name: Download Windows installers
         uses: actions/download-artifact@v4
         with:
-          name: document-index-windows-installers-0.1.0
+          name: document-index-windows-installers
           path: release-assets
 
       - name: Publish release assets
