@@ -1,9 +1,11 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { createRef } from "react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Page, TopicDetail, TopicSummary } from "../../domain/models";
 import { commandClient } from "../../lib/commandClient";
 import { SearchWorkspace } from "./SearchWorkspace";
+import type { SearchWorkspaceHandle } from "./SearchWorkspace";
 
 vi.mock("../../lib/commandClient", () => ({
   commandClient: {
@@ -328,5 +330,33 @@ describe("SearchWorkspace", () => {
     expect(split).toHaveAttribute("data-preview-mode", "normal");
     expect(await screen.findByText("计划正文预览")).toBeInTheDocument();
     expect(commandClient.createPreviewSession).toHaveBeenCalledTimes(2);
+  });
+
+  it("closes temporary search states in the defined Escape priority", async () => {
+    const ref = createRef<SearchWorkspaceHandle>();
+    render(<SearchWorkspace ref={ref} />);
+    const searchInput = screen.getByRole("searchbox", { name: "搜索资料" });
+    fireEvent.change(searchInput, { target: { value: "年度计划" } });
+    fireEvent.click(await screen.findByRole("button", { name: /年度商业计划/ }));
+    const versionRow = (await screen.findByText("年度商业计划-v3.docx")).closest("article")!;
+    fireEvent.click(within(versionRow).getByRole("button", { name: "移入回收站" }));
+    fireEvent.click(screen.getByRole("button", { name: "工作区全宽" }));
+
+    expect(screen.getByRole("dialog", { name: "确认移入回收站" })).toBeInTheDocument();
+    act(() => expect(ref.current?.handleEscape()).toBe(true));
+    expect(screen.getByRole("separator", { name: "调整结果与预览宽度" }).parentElement)
+      .toHaveAttribute("data-preview-mode", "normal");
+    expect(screen.getByRole("dialog", { name: "确认移入回收站" })).toBeInTheDocument();
+
+    act(() => expect(ref.current?.handleEscape()).toBe(true));
+    expect(screen.queryByRole("dialog", { name: "确认移入回收站" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "年度商业计划" })).toBeInTheDocument();
+
+    act(() => expect(ref.current?.handleEscape()).toBe(true));
+    expect(screen.queryByRole("heading", { name: "年度商业计划" })).not.toBeInTheDocument();
+    expect(searchInput).toHaveValue("年度计划");
+
+    act(() => expect(ref.current?.handleEscape()).toBe(true));
+    expect(searchInput).toHaveValue("");
   });
 });

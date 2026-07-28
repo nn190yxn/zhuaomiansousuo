@@ -32,6 +32,8 @@ export const commandClient = {
     preferences: CommandContract["export_index_backup"]["args"]["preferences"],
   ) => invokeCommand("export_index_backup", { path, preferences }),
   restoreIndexBackup: (path: string) => invokeCommand("restore_index_backup", { path }),
+  getShortcutState: () => invokeCommand("get_shortcut_state"),
+  updateGlobalShortcut: (shortcut: string) => invokeCommand("update_global_shortcut", { shortcut }),
   listSources: () => invokeCommand("list_sources"),
   addSource: (path: string) => invokeCommand("add_source", { path }),
   setSourceEnabled: (sourceId: string, enabled: boolean) =>

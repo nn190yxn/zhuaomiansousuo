@@ -1,10 +1,12 @@
 import { listen } from "@tauri-apps/api/event";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { IndexSource, IndexStatus, ScanProgress, ScanRun } from "../domain/models";
 import { OrganizeQueue } from "../features/organize/OrganizeQueue";
 import { SearchWorkspace } from "../features/search/SearchWorkspace";
+import type { SearchWorkspaceHandle } from "../features/search/SearchWorkspace";
 import { BackupSettings } from "../features/settings/BackupSettings";
+import { readPreferences } from "../features/settings/productivityPreference";
 import { readTheme, saveTheme } from "../features/settings/themePreference";
 import type { AppTheme } from "../features/settings/themePreference";
 import { SourceManager } from "../features/sources/SourceManager";
@@ -43,10 +45,13 @@ export function App() {
   const [activeScanId, setActiveScanId] = useState<string>();
   const [sourceCount, setSourceCount] = useState<number>();
   const [theme, setTheme] = useState<AppTheme>(readTheme);
+  const [focusSearchRequest, setFocusSearchRequest] = useState(0);
+  const searchWorkspaceRef = useRef<SearchWorkspaceHandle>(null);
 
   useEffect(() => {
     let active = true;
-    let stopListening = () => {};
+    let stopScanListening = () => {};
+    let stopFocusListening = () => {};
 
     const refreshIndexStatus = async () => {
       const result = await commandClient.getIndexStatus();
@@ -80,16 +85,51 @@ export function App() {
       }));
       if (payload.status === "completed") void refreshIndexStatus();
     }).then((unlisten) => {
-      if (active) stopListening = unlisten;
+      if (active) stopScanListening = unlisten;
       else unlisten();
     }).catch(() => {
       if (active) setServiceStatus("本地索引事件通道暂不可用");
     });
+    void listen("focus-search", () => {
+      if (!active) return;
+      setActiveView("search");
+      setFocusSearchRequest((current) => current + 1);
+    }).then((unlisten) => {
+      if (active) stopFocusListening = unlisten;
+      else unlisten();
+    }).catch(() => {});
+    void commandClient.updateGlobalShortcut(readPreferences().globalSearchShortcut);
 
     return () => {
       active = false;
-      stopListening();
+      stopScanListening();
+      stopFocusListening();
     };
+  }, []);
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey) {
+        if (event.key.toLowerCase() === "k") {
+          event.preventDefault();
+          setActiveView("search");
+          setFocusSearchRequest((current) => current + 1);
+          return;
+        }
+        const index = Number(event.key) - 1;
+        if (index >= 0 && index < NAVIGATION.length) {
+          event.preventDefault();
+          setActiveView(NAVIGATION[index].id);
+          return;
+        }
+      }
+      if (event.key === "Escape" && searchWorkspaceRef.current?.handleEscape()) {
+        event.preventDefault();
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
   const view = NAVIGATION.find((item) => item.id === activeView) ?? NAVIGATION[0];
@@ -149,7 +189,7 @@ export function App() {
         <p className="service-status">{serviceStatus}</p>
       </aside>
       <section className={`workspace ${activeView === "search" ? "workspace-search" : ""} ${activeView === "sources" ? "workspace-sources" : ""} ${activeView === "organize" ? "workspace-organize" : ""} ${activeView === "settings" ? "workspace-settings" : ""}`} id={view.id} aria-labelledby="workspace-title">
-        {activeView === "search" ? <SearchWorkspace key={dataRevision} /> : activeView === "library" ? <SearchWorkspace key={dataRevision} libraryMode /> : activeView === "sources" ? <SourceManager key={dataRevision} onScanStarted={handleScanStarted} onSourcesChanged={handleSourcesChanged} /> : activeView === "organize" ? <OrganizeQueue key={dataRevision} onSuggestionResolved={() => void refreshIndexSummary()} /> : activeView === "settings" ? <BackupSettings onRestored={() => { setDataRevision((current) => current + 1); void refreshIndexSummary(); }} onThemeChange={handleThemeChange} theme={theme} /> : (
+        {activeView === "search" ? <SearchWorkspace focusRequest={focusSearchRequest} key={dataRevision} ref={searchWorkspaceRef} /> : activeView === "library" ? <SearchWorkspace focusRequest={focusSearchRequest} key={dataRevision} libraryMode ref={searchWorkspaceRef} /> : activeView === "sources" ? <SourceManager key={dataRevision} onScanStarted={handleScanStarted} onSourcesChanged={handleSourcesChanged} /> : activeView === "organize" ? <OrganizeQueue key={dataRevision} onSuggestionResolved={() => void refreshIndexSummary()} /> : activeView === "settings" ? <BackupSettings onRestored={() => { setDataRevision((current) => current + 1); void refreshIndexSummary(); }} onThemeChange={handleThemeChange} theme={theme} /> : (
           <>
             <header className="workspace-header">
               <div>

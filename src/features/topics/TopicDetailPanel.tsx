@@ -5,13 +5,15 @@ import { commandClient, RECYCLE_CONFIRMATION_TOKEN } from "../../lib/commandClie
 import { readPreferences, updatePreferences } from "../settings/productivityPreference";
 
 interface TopicDetailPanelProps {
+  dismissConfirmationRevision?: number;
+  onConfirmationChange?: (open: boolean) => void;
   topicId: string;
   onTopicUpdated: () => void;
   onPreviewDocument?: (document?: DocumentSummary) => void;
   previewDocumentId?: string;
 }
 
-export function TopicDetailPanel({ topicId, onTopicUpdated, onPreviewDocument, previewDocumentId }: TopicDetailPanelProps) {
+export function TopicDetailPanel({ dismissConfirmationRevision = 0, onConfirmationChange, topicId, onTopicUpdated, onPreviewDocument, previewDocumentId }: TopicDetailPanelProps) {
   const [sortBy, setSortBy] = useState<SortField>(readTimeDimension);
   const [detail, setDetail] = useState<TopicDetail>();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -27,8 +29,13 @@ export function TopicDetailPanel({ topicId, onTopicUpdated, onPreviewDocument, p
   useEffect(() => {
     setSelectedIds([]);
     setConfirmationIds([]);
+    onConfirmationChange?.(false);
     setNotice(undefined);
   }, [topicId]);
+
+  useEffect(() => {
+    setConfirmationIds([]);
+  }, [dismissConfirmationRevision]);
 
   useEffect(() => {
     let active = true;
@@ -85,6 +92,7 @@ export function TopicDetailPanel({ topicId, onTopicUpdated, onPreviewDocument, p
     const result = await commandClient.recycleDocuments(confirmationIds, RECYCLE_CONFIRMATION_TOKEN);
     if (result.ok) {
       setConfirmationIds([]);
+      onConfirmationChange?.(false);
       setSelectedIds([]);
       setNotice(`${count} 个文件已移入 Windows 回收站。`);
       setReloadToken((current) => current + 1);
@@ -145,7 +153,7 @@ export function TopicDetailPanel({ topicId, onTopicUpdated, onPreviewDocument, p
         >
           {selectedIds.length === availableDocuments.length && availableDocuments.length > 0 ? "取消全选" : "选择全部可用版本"}
         </button>
-        <button disabled={selectedIds.length === 0 || busy} onClick={() => setConfirmationIds(selectedIds)} type="button">移入回收站</button>
+        <button disabled={selectedIds.length === 0 || busy} onClick={() => { setConfirmationIds(selectedIds); onConfirmationChange?.(true); }} type="button">移入回收站</button>
       </div>
 
       <div className="version-list" aria-label="主题版本列表">
@@ -159,7 +167,7 @@ export function TopicDetailPanel({ topicId, onTopicUpdated, onPreviewDocument, p
             key={document.id}
             onAction={runDocumentAction}
             onPreview={() => onPreviewDocument?.(document)}
-            onRecycle={() => setConfirmationIds([document.id])}
+            onRecycle={() => { setConfirmationIds([document.id]); onConfirmationChange?.(true); }}
             onToggle={() => toggleDocument(document.id)}
             previewing={previewDocumentId === document.id}
           />
@@ -178,7 +186,7 @@ export function TopicDetailPanel({ topicId, onTopicUpdated, onPreviewDocument, p
               ))}
             </ul>
             <div className="recycle-confirmation-actions">
-              <button disabled={busy} onClick={() => setConfirmationIds([])} type="button">取消</button>
+              <button disabled={busy} onClick={() => { setConfirmationIds([]); onConfirmationChange?.(false); }} type="button">取消</button>
               <button disabled={busy} onClick={() => void confirmRecycle()} type="button">确认移入 Windows 回收站</button>
             </div>
           </section>

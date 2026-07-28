@@ -66,6 +66,16 @@ vi.mock("../lib/commandClient", () => ({
     }),
     exportIndexBackup: vi.fn(),
     restoreIndexBackup: vi.fn(),
+    getShortcutState: vi.fn().mockResolvedValue({
+      ok: true,
+      data: { status: "registered", registeredShortcut: "Ctrl+Shift+F", requestedShortcut: "Ctrl+Shift+F" },
+      version: 0,
+    }),
+    updateGlobalShortcut: vi.fn().mockResolvedValue({
+      ok: true,
+      data: { status: "registered", registeredShortcut: "Ctrl+Shift+F", requestedShortcut: "Ctrl+Shift+F" },
+      version: 0,
+    }),
   },
 }));
 
@@ -86,6 +96,7 @@ describe("App", () => {
     await screen.findByText("本地索引服务已就绪");
 
     fireEvent.click(screen.getByRole("button", { name: /设置/ }));
+    await screen.findByText("已注册");
     fireEvent.click(screen.getByRole("button", { name: /极简黑白/ }));
 
     expect(document.documentElement).toHaveAttribute("data-theme", "minimal");
@@ -122,9 +133,31 @@ describe("App", () => {
     expect(await screen.findByText("当前没有待确认的系统合并建议。")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /设置/ }));
+    await screen.findByText("已注册");
     expect(screen.getByRole("heading", { name: "调整资料索引偏好" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "导出备份" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "从备份恢复" })).toBeInTheDocument();
+  });
+
+  it("handles search focus, navigation shortcuts, and the desktop focus event", async () => {
+    render(<App />);
+    const searchInput = await screen.findByRole("searchbox", { name: "搜索资料" });
+    fireEvent.change(searchInput, { target: { value: "年度计划" } });
+
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    expect(searchInput).toHaveFocus();
+    expect(searchInput).toHaveValue("年度计划");
+
+    fireEvent.keyDown(window, { key: "4", ctrlKey: true });
+    expect(await screen.findByRole("heading", { name: "管理应用可以扫描的位置" })).toBeInTheDocument();
+
+    const focusCall = vi.mocked(listen).mock.calls.find(([event]) => event === "focus-search");
+    act(() => (focusCall?.[1] as () => void)());
+    expect(await screen.findByRole("heading", { name: "搜索工作台" })).toBeInTheDocument();
+    expect(screen.getByRole("searchbox", { name: "搜索资料" })).toHaveFocus();
+
+    fireEvent.keyDown(window, { key: "5", ctrlKey: true });
+    expect(await screen.findByRole("heading", { name: "调整资料索引偏好" })).toBeInTheDocument();
   });
 
   it("guides a first-time user to add an index location", async () => {

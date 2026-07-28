@@ -10,6 +10,16 @@ vi.mock("../../lib/commandClient", () => ({
   commandClient: {
     exportIndexBackup: vi.fn(),
     restoreIndexBackup: vi.fn(),
+    getShortcutState: vi.fn().mockResolvedValue({
+      ok: true,
+      data: { status: "registered", registeredShortcut: "Ctrl+Shift+F", requestedShortcut: "Ctrl+Shift+F" },
+      version: 0,
+    }),
+    updateGlobalShortcut: vi.fn().mockResolvedValue({
+      ok: true,
+      data: { status: "registered", registeredShortcut: "Ctrl+Shift+F", requestedShortcut: "Ctrl+Shift+F" },
+      version: 0,
+    }),
   },
 }));
 
@@ -105,4 +115,25 @@ describe("BackupSettings", () => {
     expect(onRestored).not.toHaveBeenCalled();
     expect(window.localStorage.length).toBe(0);
   });
+
+  it("shows a stable conflict while preserving the registered shortcut", async () => {
+    vi.mocked(commandClient.updateGlobalShortcut).mockResolvedValueOnce({
+      ok: true,
+      data: { status: "conflict", registeredShortcut: "Ctrl+Shift+F", requestedShortcut: "Ctrl+Alt+F" },
+      version: 0,
+    });
+    render(<BackupSettings {...appearanceProps} onRestored={vi.fn()} />);
+
+    fireEvent.change(screen.getByRole("textbox", { name: "全局搜索快捷键" }), { target: { value: "Ctrl+Alt+F" } });
+    fireEvent.click(screen.getByRole("button", { name: "应用快捷键" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Ctrl+Alt+F");
+    expect(screen.getByRole("alert")).toHaveTextContent("Ctrl+Shift+F");
+    expect(readStoredShortcut()).toBe("Ctrl+Shift+F");
+  });
 });
+
+function readStoredShortcut() {
+  const value = window.localStorage.getItem("document-index.preferences");
+  return value ? JSON.parse(value).globalSearchShortcut : "Ctrl+Shift+F";
+}

@@ -31,3 +31,9 @@ export interface DesktopIntegrationState {
   autostartEnabled: boolean;
   nextScheduledScanAt?: string;
 }
+
+export interface ShortcutRegistrationState {
+  status: ShortcutRegistrationStatus;
+  registeredShortcut?: string;
+  requestedShortcut: string;
+}

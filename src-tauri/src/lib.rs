@@ -17,7 +17,8 @@ pub fn run() {
 fn run_desktop() -> Result<(), String> {
     use std::sync::Arc;
 
-    use tauri::Manager;
+    use tauri::{Emitter, Manager};
+    use tauri_plugin_global_shortcut::ShortcutState;
 
     let context = tauri::generate_context!();
     let app_data_dir = dirs::data_dir()
@@ -48,13 +49,32 @@ fn run_desktop() -> Result<(), String> {
         }))
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state != ShortcutState::Pressed {
+                        return;
+                    }
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.show();
+                        let _ = window.unminimize();
+                        let _ = window.set_focus();
+                    }
+                    let _ = app.emit("focus-search", ());
+                })
+                .build(),
+        )
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec!["--hidden"]),
         ))
         .setup(|app| {
+            let shortcut_service = Arc::new(services::ShortcutService::new(
+                services::SystemShortcutAdapter::new(app.handle().clone()),
+            ));
+            shortcut_service.register(services::DEFAULT_GLOBAL_SEARCH_SHORTCUT);
+            app.manage(shortcut_service);
             let coordinator = app.state::<Arc<services::ScanCoordinator>>();
             services::SourceService::new(coordinator.database()).list_sources()?;
             let progress_sink = commands::indexing::progress_sink(app.handle().clone());
@@ -67,6 +87,8 @@ fn run_desktop() -> Result<(), String> {
         .invoke_handler(tauri::generate_handler![
             commands::backup::export_index_backup,
             commands::backup::restore_index_backup,
+            commands::desktop::get_shortcut_state,
+            commands::desktop::update_global_shortcut,
             commands::health::health,
             commands::indexing::list_sources,
             commands::indexing::add_source,

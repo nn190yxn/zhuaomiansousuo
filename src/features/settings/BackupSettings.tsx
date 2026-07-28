@@ -1,9 +1,10 @@
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
+import type { ShortcutRegistrationState } from "../../domain/preferences";
 import { commandClient } from "../../lib/commandClient";
 import { AppearanceSettings } from "./AppearanceSettings";
-import { readPreferences, writePreferences } from "./productivityPreference";
+import { readPreferences, updatePreferences, writePreferences } from "./productivityPreference";
 import type { AppTheme } from "./themePreference";
 
 const JSON_FILTER = [{ name: "资料索引备份", extensions: ["json"] }];
@@ -18,6 +19,26 @@ export function BackupSettings({ onRestored, onThemeChange, theme }: BackupSetti
   const [busy, setBusy] = useState<"export" | "restore">();
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; message: string }>();
   const [restorePath, setRestorePath] = useState<string>();
+  const [shortcut, setShortcut] = useState(() => readPreferences().globalSearchShortcut);
+  const [shortcutState, setShortcutState] = useState<ShortcutRegistrationState>();
+
+  useEffect(() => {
+    void commandClient.getShortcutState().then((result) => {
+      if (result.ok) setShortcutState(result.data);
+    });
+  }, []);
+
+  async function registerShortcut() {
+    const result = await commandClient.updateGlobalShortcut(shortcut.trim());
+    if (!result.ok) {
+      setFeedback({ type: "error", message: "无法更新全局搜索快捷键。" });
+      return;
+    }
+    setShortcutState(result.data);
+    if (result.data.status === "registered" && result.data.registeredShortcut === shortcut.trim()) {
+      updatePreferences({ globalSearchShortcut: shortcut.trim() });
+    }
+  }
 
   async function exportBackup() {
     setFeedback(undefined);
@@ -67,6 +88,9 @@ export function BackupSettings({ onRestored, onThemeChange, theme }: BackupSetti
       const result = await commandClient.restoreIndexBackup(restorePath);
       if (result.ok) {
         writePreferences(result.data.preferences);
+        setShortcut(result.data.preferences.globalSearchShortcut);
+        const shortcutResult = await commandClient.updateGlobalShortcut(result.data.preferences.globalSearchShortcut);
+        if (shortcutResult.ok) setShortcutState(shortcutResult.data);
         onThemeChange(result.data.preferences.theme);
         setFeedback({ type: "success", message: `索引已恢复，已重新校验 ${result.data.sourceCount} 个索引位置。` });
         setRestorePath(undefined);
@@ -91,6 +115,24 @@ export function BackupSettings({ onRestored, onThemeChange, theme }: BackupSetti
       </header>
       {feedback && <p className={`backup-feedback backup-feedback-${feedback.type}`} role="status">{feedback.message}</p>}
       <AppearanceSettings onThemeChange={onThemeChange} theme={theme} />
+      <section className="backup-section" aria-labelledby="shortcut-title">
+        <div className="backup-section-heading">
+          <div>
+            <p className="eyebrow">桌面操作</p>
+            <h3 id="shortcut-title">全局搜索快捷键</h3>
+          </div>
+          <span>{shortcutState?.status === "conflict" ? "快捷键冲突" : shortcutState?.status === "registered" ? "已注册" : "等待注册"}</span>
+        </div>
+        <p className="backup-description">在其他窗口工作时也可唤起资料索引，并直接聚焦搜索框。</p>
+        <div className="backup-actions">
+          <label>
+            <span>组合键</span>
+            <input aria-label="全局搜索快捷键" onChange={(event) => setShortcut(event.target.value)} value={shortcut} />
+          </label>
+          <button onClick={() => void registerShortcut()} type="button">应用快捷键</button>
+        </div>
+        {shortcutState?.status === "conflict" && <p role="alert">“{shortcutState.requestedShortcut}”已被其他应用占用，当前快捷键保持为“{shortcutState.registeredShortcut ?? "未注册"}”。</p>}
+      </section>
       <section className="backup-section" aria-labelledby="backup-title">
         <div className="backup-section-heading">
           <div>

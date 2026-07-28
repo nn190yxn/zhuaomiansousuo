@@ -1,4 +1,4 @@
-import { Fragment, useDeferredValue, useEffect, useState } from "react";
+import { Fragment, forwardRef, useDeferredValue, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 
 import type { DocumentSummary, IndexSource, Page, SearchQuery, TopicSummary } from "../../domain/models";
@@ -23,7 +23,17 @@ const EMPTY_PAGE: Page<TopicSummary> = {
   total: 0,
 };
 
-export function SearchWorkspace({ libraryMode = false }: { libraryMode?: boolean }) {
+export interface SearchWorkspaceHandle {
+  handleEscape: () => boolean;
+}
+
+interface SearchWorkspaceProps {
+  focusRequest?: number;
+  libraryMode?: boolean;
+}
+
+export const SearchWorkspace = forwardRef<SearchWorkspaceHandle, SearchWorkspaceProps>(function SearchWorkspace({ focusRequest = 0, libraryMode = false }, ref) {
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState<SearchQuery>(createDefaultQuery);
   const deferredText = useDeferredValue(query.text);
   const [sources, setSources] = useState<IndexSource[]>([]);
@@ -36,6 +46,8 @@ export function SearchWorkspace({ libraryMode = false }: { libraryMode?: boolean
   const [split, setSplit] = useState(readSplitPreference);
   const [resizing, setResizing] = useState(false);
   const [searchRevision, setSearchRevision] = useState(0);
+  const [confirmationOpen, setConfirmationOpen] = useState(false);
+  const [dismissConfirmationRevision, setDismissConfirmationRevision] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -93,6 +105,33 @@ export function SearchWorkspace({ libraryMode = false }: { libraryMode?: boolean
     if (!selectedTopicId) setPreviewDocument(undefined);
   }, [selectedTopicId]);
 
+  useEffect(() => {
+    if (focusRequest > 0) searchInputRef.current?.focus();
+  }, [focusRequest]);
+
+  useImperativeHandle(ref, () => ({
+    handleEscape() {
+      if (previewMode === "full") {
+        setPreviewMode("normal");
+        return true;
+      }
+      if (confirmationOpen) {
+        setConfirmationOpen(false);
+        setDismissConfirmationRevision((current) => current + 1);
+        return true;
+      }
+      if (selectedTopicId) {
+        setSelectedTopicId(undefined);
+        return true;
+      }
+      if (query.text) {
+        updateQuery({ text: "" });
+        return true;
+      }
+      return false;
+    },
+  }));
+
   const totalPages = Math.max(1, Math.ceil(results.total / results.pageSize));
 
   function updateQuery(patch: Partial<SearchQuery>) {
@@ -125,6 +164,7 @@ export function SearchWorkspace({ libraryMode = false }: { libraryMode?: boolean
             onChange={(event) => updateQuery({ text: event.target.value })}
             placeholder="主题、文件名或完整路径"
             type="search"
+            ref={searchInputRef}
             value={query.text}
           />
         </label>
@@ -214,6 +254,8 @@ export function SearchWorkspace({ libraryMode = false }: { libraryMode?: boolean
               {selectedTopicId === topic.id && (
                 <div className="topic-detail-shell">
                   <TopicDetailPanel
+                    dismissConfirmationRevision={dismissConfirmationRevision}
+                    onConfirmationChange={setConfirmationOpen}
                     onPreviewDocument={(document) => {
                       setPreviewDocument(document);
                       if (document) setPreviewMode((mode) => mode === "collapsed" ? "normal" : mode);
@@ -278,7 +320,7 @@ export function SearchWorkspace({ libraryMode = false }: { libraryMode?: boolean
       </div>
     </div>
   );
-}
+});
 
 function TopicMarker({ label, document }: { label: string; document?: TopicSummary["newestCreatedDocument"] }) {
   return (

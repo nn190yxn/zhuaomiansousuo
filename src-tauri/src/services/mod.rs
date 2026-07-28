@@ -1,5 +1,4 @@
 mod backup_service;
-#[cfg(feature = "desktop-app")]
 mod desktop_integration;
 mod grouping_service;
 mod name_normalizer;
@@ -16,10 +15,13 @@ mod windows_preview_host;
 pub use backup_service::{
     BackupExportResult, BackupPreferences, BackupRestoreResult, BackupService, ScanSchedule,
 };
+pub use desktop_integration::{
+    AutostartAdapter, NotificationAdapter, ShortcutAdapter, ShortcutRegistrationState,
+    ShortcutRegistrationStatus, ShortcutService, DEFAULT_GLOBAL_SEARCH_SHORTCUT,
+};
 #[cfg(feature = "desktop-app")]
 pub use desktop_integration::{
-    AutostartAdapter, NotificationAdapter, ShortcutAdapter, SystemAutostartAdapter,
-    SystemNotificationAdapter, SystemShortcutAdapter,
+    SystemAutostartAdapter, SystemNotificationAdapter, SystemShortcutAdapter,
 };
 pub use grouping_service::{GroupingDecision, GroupingMatch, GroupingService};
 pub use name_normalizer::{NameNormalizer, NormalizedFileName};

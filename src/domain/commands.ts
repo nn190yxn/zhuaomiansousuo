@@ -19,7 +19,7 @@ import type {
   TopicId,
   TopicSummary,
 } from "./models";
-import type { BackupPreferences } from "./preferences";
+import type { BackupPreferences, ShortcutRegistrationState } from "./preferences";
 
 export type { BackupPreferences } from "./preferences";
 
@@ -65,6 +65,8 @@ export interface CommandContract {
   health: { args: undefined; output: "ready" };
   export_index_backup: { args: { path: string; preferences: BackupPreferences }; output: BackupExportResult };
   restore_index_backup: { args: { path: string }; output: BackupRestoreResult };
+  get_shortcut_state: { args: undefined; output: ShortcutRegistrationState };
+  update_global_shortcut: { args: { shortcut: string }; output: ShortcutRegistrationState };
   list_sources: { args: undefined; output: IndexSource[] };
   add_source: { args: { path: string }; output: IndexSource };
   set_source_enabled: { args: { sourceId: SourceId; enabled: boolean }; output: IndexSource };
