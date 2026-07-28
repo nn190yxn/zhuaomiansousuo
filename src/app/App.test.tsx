@@ -1,5 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ScanProgress } from "../domain/models";
@@ -115,10 +115,12 @@ describe("App", () => {
     expect(screen.getByText("3")).toBeInTheDocument();
     expect(screen.getByText("索引已就绪")).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "主导航" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /搜索工作台/ })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /搜索工作台/ })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+    });
 
     fireEvent.click(screen.getByRole("button", { name: /索引位置/ }));
     expect(screen.getByRole("heading", { name: "管理应用可以扫描的位置" })).toBeInTheDocument();
