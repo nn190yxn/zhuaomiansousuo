@@ -5,7 +5,10 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use crate::{
     domain::{
         error::CommandResult,
-        models::{ExtensionRule, IndexSource, IndexStatus, ScanError, ScanProgress, ScanRun},
+        models::{
+            DroppedSourcePathFilter, ExtensionRule, IndexSource, IndexStatus, ScanError,
+            ScanProgress, ScanRun,
+        },
     },
     repositories::{ScanErrorRecord, ScanRepository},
     services::{
@@ -26,6 +29,17 @@ pub fn list_sources(
         SourceService::new(coordinator.database()).list_sources()
     });
     result(operation, coordinator.database())
+}
+
+#[tauri::command]
+pub fn filter_dropped_source_paths(
+    paths: Vec<String>,
+    coordinator: State<'_, Arc<ScanCoordinator>>,
+) -> CommandResult<DroppedSourcePathFilter> {
+    result(
+        Ok(SourceService::new(coordinator.database()).filter_dropped_source_paths(&paths)),
+        coordinator.database(),
+    )
 }
 
 #[tauri::command]

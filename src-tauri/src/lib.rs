@@ -123,6 +123,7 @@ fn run_desktop() -> Result<(), String> {
             commands::desktop::get_scheduled_scan_state,
             commands::health::health,
             commands::indexing::list_sources,
+            commands::indexing::filter_dropped_source_paths,
             commands::indexing::add_source,
             commands::indexing::set_source_enabled,
             commands::indexing::start_scan,

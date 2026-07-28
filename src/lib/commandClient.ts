@@ -40,6 +40,7 @@ export const commandClient = {
   ) => invokeCommand("configure_scheduled_scan", { schedule, notificationsEnabled }),
   getScheduledScanState: () => invokeCommand("get_scheduled_scan_state"),
   listSources: () => invokeCommand("list_sources"),
+  filterDroppedSourcePaths: (paths: string[]) => invokeCommand("filter_dropped_source_paths", { paths }),
   addSource: (path: string) => invokeCommand("add_source", { path }),
   setSourceEnabled: (sourceId: string, enabled: boolean) =>
     invokeCommand("set_source_enabled", { sourceId, enabled }),

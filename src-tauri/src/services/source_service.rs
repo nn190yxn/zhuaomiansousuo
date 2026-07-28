@@ -12,7 +12,7 @@ use crate::{
     database::Database,
     domain::{
         error::{DomainError, ErrorCode},
-        models::{ExtensionRule, IndexSource, SourceStatus},
+        models::{DroppedSourcePathFilter, ExtensionRule, IndexSource, SourceStatus},
     },
     repositories::{
         ExtensionRuleRecord, ExtensionRuleRepository, IndexSourceRecord, IndexSourceRepository,
@@ -80,6 +80,21 @@ impl<'a> SourceService<'a> {
         };
         repository.upsert(&record)?;
         record_to_source(record)
+    }
+
+    pub fn filter_dropped_source_paths(&self, paths: &[String]) -> DroppedSourcePathFilter {
+        let mut candidate_paths = Vec::new();
+        let mut ignored_file_count = 0;
+        for path in paths {
+            match fs::metadata(path) {
+                Ok(metadata) if metadata.is_file() => ignored_file_count += 1,
+                _ => candidate_paths.push(path.clone()),
+            }
+        }
+        DroppedSourcePathFilter {
+            candidate_paths,
+            ignored_file_count,
+        }
     }
 
     pub fn set_source_enabled(
@@ -265,6 +280,30 @@ fn record_to_extension(record: ExtensionRuleRecord) -> Result<ExtensionRule, Dom
 mod tests {
     use super::*;
     use crate::repositories::{ScanRepository, ScanRunRecord};
+
+    #[test]
+    fn filters_regular_files_from_dropped_source_paths() {
+        let database = Database::open_in_memory().unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("documents");
+        let file = root.path().join("notes.txt");
+        let missing = root.path().join("missing");
+        fs::create_dir(&directory).unwrap();
+        fs::write(&file, "metadata only").unwrap();
+
+        let paths = vec![
+            directory.to_string_lossy().into_owned(),
+            file.to_string_lossy().into_owned(),
+            missing.to_string_lossy().into_owned(),
+        ];
+        let filtered = SourceService::new(&database).filter_dropped_source_paths(&paths);
+
+        assert_eq!(filtered.ignored_file_count, 1);
+        assert_eq!(
+            filtered.candidate_paths,
+            vec![paths[0].clone(), paths[2].clone()]
+        );
+    }
 
     #[test]
     fn rejects_overlapping_sources_and_normalizes_extensions() {

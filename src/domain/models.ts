@@ -49,6 +49,11 @@ export interface IndexSource {
   lastSuccessAt?: string;
 }
 
+export interface DroppedSourcePathFilter {
+  candidatePaths: string[];
+  ignoredFileCount: number;
+}
+
 export interface DocumentSummary {
   id: DocumentId;
   sourceId: SourceId;

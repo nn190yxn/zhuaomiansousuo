@@ -1,11 +1,24 @@
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { ExtensionRule, IndexSource, ScanError, ScanProgress, ScanRun } from "../../domain/models";
 import { commandClient } from "../../lib/commandClient";
 
 const TERMINAL_SCAN_STATUSES = new Set(["completed", "cancelled", "failed"]);
+
+interface DroppedSourceError {
+  path: string;
+  code: string;
+  message: string;
+}
+
+interface DropSummary {
+  successCount: number;
+  ignoredFileCount: number;
+  errors: DroppedSourceError[];
+}
 
 export function SourceManager({ onScanStarted, onSourcesChanged }: {
   onScanStarted?: (scan: ScanRun) => void;
@@ -19,6 +32,13 @@ export function SourceManager({ onScanStarted, onSourcesChanged }: {
   const [loading, setLoading] = useState(true);
   const [busyAction, setBusyAction] = useState<string>();
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; message: string }>();
+  const [dropActive, setDropActive] = useState(false);
+  const [dropSummary, setDropSummary] = useState<DropSummary>();
+  const processingDropRef = useRef(false);
+  const sourcesRef = useRef(sources);
+  const callbacksRef = useRef({ onScanStarted, onSourcesChanged });
+  sourcesRef.current = sources;
+  callbacksRef.current = { onScanStarted, onSourcesChanged };
 
   useEffect(() => {
     let active = true;
@@ -69,6 +89,108 @@ export function SourceManager({ onScanStarted, onSourcesChanged }: {
     };
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    let stopListening = () => {};
+
+    const processDroppedPaths = async (paths: string[]) => {
+      if (processingDropRef.current || paths.length === 0) return;
+      processingDropRef.current = true;
+      if (active) {
+        setBusyAction("drop");
+        setDropSummary(undefined);
+        setFeedback(undefined);
+      }
+
+      try {
+        const filtered = await commandClient.filterDroppedSourcePaths(paths);
+        if (!filtered.ok) {
+          if (active) setFeedback({ type: "error", message: filtered.error.message });
+          return;
+        }
+
+        const addedSources: IndexSource[] = [];
+        const sourceErrors: DroppedSourceError[] = [];
+        for (const path of filtered.data.candidatePaths) {
+          const added = await commandClient.addSource(path);
+          if (added.ok) addedSources.push(added.data);
+          else sourceErrors.push({ path, code: added.error.code, message: added.error.message });
+        }
+
+        let scanSucceeded = true;
+        if (addedSources.length > 0) {
+          const scan = await commandClient.startScan(addedSources.map((source) => source.id));
+          if (scan.ok) {
+            if (active) callbacksRef.current.onScanStarted?.(scan.data);
+          } else {
+            scanSucceeded = false;
+            for (const source of addedSources) {
+              sourceErrors.push({
+                path: source.path,
+                code: scan.error.code,
+                message: `来源已添加，首次扫描启动失败：${scan.error.message}`,
+              });
+            }
+          }
+        }
+
+        const refreshed = await commandClient.listSources();
+        if (active) {
+          if (refreshed.ok) {
+            setSources(refreshed.data);
+            callbacksRef.current.onSourcesChanged?.(refreshed.data);
+          } else {
+            const knownIds = new Set(sourcesRef.current.map((source) => source.id));
+            const nextSources = [...sourcesRef.current, ...addedSources.filter((source) => !knownIds.has(source.id))];
+            setSources(nextSources);
+            callbacksRef.current.onSourcesChanged?.(nextSources);
+          }
+
+          const successCount = scanSucceeded ? addedSources.length : 0;
+          setDropSummary({
+            successCount,
+            ignoredFileCount: filtered.data.ignoredFileCount,
+            errors: sourceErrors,
+          });
+          setFeedback({
+            type: sourceErrors.length > 0 ? "error" : "success",
+            message: `拖放处理完成：成功 ${successCount} 个，忽略 ${filtered.data.ignoredFileCount} 个文件，错误 ${sourceErrors.length} 个。`,
+          });
+        }
+      } finally {
+        processingDropRef.current = false;
+        if (active) setBusyAction(undefined);
+      }
+    };
+
+    const handleListenerError = () => {
+      if (active) setFeedback({ type: "error", message: "目录拖放通道暂时不可用。" });
+    };
+    try {
+      void getCurrentWebview().onDragDropEvent(({ payload }) => {
+        if (!active) return;
+        if (payload.type === "enter" || payload.type === "over") {
+          if (!processingDropRef.current) setDropActive(true);
+        } else if (payload.type === "leave") {
+          setDropActive(false);
+        } else if (payload.type === "drop") {
+          setDropActive(false);
+          void processDroppedPaths(payload.paths);
+        }
+      }).then((unlisten) => {
+        if (active) stopListening = unlisten;
+        else unlisten();
+      }).catch(handleListenerError);
+    } catch {
+      handleListenerError();
+    }
+
+    return () => {
+      active = false;
+      stopListening();
+    };
+  }, []);
+
   const addSource = async () => {
     let selected: string | string[] | null;
     try {
@@ -91,7 +213,7 @@ export function SourceManager({ onScanStarted, onSourcesChanged }: {
       setBusyAction(undefined);
       return;
     }
-    const nextSources = [...sources, added.data];
+    const nextSources = [...sourcesRef.current, added.data];
     setSources(nextSources);
     onSourcesChanged?.(nextSources);
     const scan = await commandClient.startScan([added.data.id]);
@@ -168,18 +290,45 @@ export function SourceManager({ onScanStarted, onSourcesChanged }: {
 
   return (
     <div className="source-manager">
+      {dropActive && (
+        <div className="source-drop-overlay" role="status">
+          <span>释放目录以添加索引位置</span>
+          <small>普通文件会被安全忽略</small>
+        </div>
+      )}
       <header className="source-manager-header">
         <div>
           <p className="eyebrow">资料台账 / 04</p>
           <h2 id="workspace-title">管理应用可以扫描的位置</h2>
-          <p>添加本地磁盘或目录，扫描只读取文件系统元数据。</p>
+          <p>添加本地磁盘或目录，或将多个目录拖入此工作区。扫描只读取文件系统元数据。</p>
         </div>
-        <button disabled={busyAction === "add"} onClick={() => void addSource()} type="button">
+        <button disabled={Boolean(busyAction)} onClick={() => void addSource()} type="button">
           {busyAction === "add" ? "正在添加" : "添加索引位置"}
         </button>
       </header>
 
       {feedback && <p className={`source-feedback source-feedback-${feedback.type}`} role="status">{feedback.message}</p>}
+
+      {dropSummary && (
+        <section className="source-drop-summary" aria-label="拖放处理结果">
+          <dl>
+            <div><dt>成功</dt><dd>{dropSummary.successCount}</dd></div>
+            <div><dt>忽略文件</dt><dd>{dropSummary.ignoredFileCount}</dd></div>
+            <div><dt>错误</dt><dd>{dropSummary.errors.length}</dd></div>
+          </dl>
+          {dropSummary.errors.length > 0 && (
+            <ul>
+              {dropSummary.errors.map((error, index) => (
+                <li key={`${error.path}:${error.code}:${index}`}>
+                  <strong>{error.code}</strong>
+                  <code>{error.path}</code>
+                  <span>{error.message}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
       <section className="source-section" aria-labelledby="source-list-title">
         <div className="source-section-heading">
@@ -191,7 +340,7 @@ export function SourceManager({ onScanStarted, onSourcesChanged }: {
             <p className="eyebrow">首次索引</p>
             <h4>选择资料目录，开始建立本地索引</h4>
             <p>应用只读取文件名、路径、大小和文件时间。目录保存后会立即开始首次扫描。</p>
-            <button disabled={busyAction === "add"} onClick={() => void addSource()} type="button">
+            <button disabled={Boolean(busyAction)} onClick={() => void addSource()} type="button">
               {busyAction === "add" ? "正在添加" : "选择资料目录"}
             </button>
           </div>

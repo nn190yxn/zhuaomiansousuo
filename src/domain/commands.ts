@@ -1,6 +1,7 @@
 import type {
   BatchOperationResult,
   DocumentId,
+  DroppedSourcePathFilter,
   ExtensionRule,
   ExportResult,
   GroupingSuggestion,
@@ -78,6 +79,7 @@ export interface CommandContract {
   configure_scheduled_scan: { args: { schedule: ScanSchedule; notificationsEnabled: boolean }; output: DesktopAutomationState };
   get_scheduled_scan_state: { args: undefined; output: DesktopAutomationState };
   list_sources: { args: undefined; output: IndexSource[] };
+  filter_dropped_source_paths: { args: { paths: string[] }; output: DroppedSourcePathFilter };
   add_source: { args: { path: string }; output: IndexSource };
   set_source_enabled: { args: { sourceId: SourceId; enabled: boolean }; output: IndexSource };
   start_scan: { args: { sourceIds: SourceId[] }; output: ScanRun };

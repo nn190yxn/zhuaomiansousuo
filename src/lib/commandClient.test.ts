@@ -35,6 +35,9 @@ describe("commandClient", () => {
   it("maps source and scan arguments to their command contracts", async () => {
     vi.mocked(invoke).mockResolvedValue({ ok: true, data: {}, version: 2 });
 
+    await commandClient.listSources();
+    await commandClient.filterDroppedSourcePaths(["C:\\Archive", "C:\\notes.txt"]);
+    await commandClient.addSource("C:\\Archive");
     await commandClient.setSourceEnabled("source-1", false);
     await commandClient.startScan(["source-1"]);
     await commandClient.cancelScan("scan-1");
@@ -45,18 +48,23 @@ describe("commandClient", () => {
     await commandClient.listExtensions();
     await commandClient.updateExtensions(["pdf", "docx"]);
 
-    expect(invoke).toHaveBeenNthCalledWith(1, "set_source_enabled", {
+    expect(invoke).toHaveBeenNthCalledWith(1, "list_sources", undefined);
+    expect(invoke).toHaveBeenNthCalledWith(2, "filter_dropped_source_paths", {
+      paths: ["C:\\Archive", "C:\\notes.txt"],
+    });
+    expect(invoke).toHaveBeenNthCalledWith(3, "add_source", { path: "C:\\Archive" });
+    expect(invoke).toHaveBeenNthCalledWith(4, "set_source_enabled", {
       sourceId: "source-1",
       enabled: false,
     });
-    expect(invoke).toHaveBeenNthCalledWith(2, "start_scan", { sourceIds: ["source-1"] });
-    expect(invoke).toHaveBeenNthCalledWith(3, "cancel_scan", { scanId: "scan-1" });
-    expect(invoke).toHaveBeenNthCalledWith(4, "get_scan_status", { scanId: "scan-1" });
-    expect(invoke).toHaveBeenNthCalledWith(5, "get_index_status", undefined);
-    expect(invoke).toHaveBeenNthCalledWith(6, "get_index_statistics", undefined);
-    expect(invoke).toHaveBeenNthCalledWith(7, "list_scan_errors", { scanId: "scan-1" });
-    expect(invoke).toHaveBeenNthCalledWith(8, "list_extensions", undefined);
-    expect(invoke).toHaveBeenNthCalledWith(9, "update_extensions", {
+    expect(invoke).toHaveBeenNthCalledWith(5, "start_scan", { sourceIds: ["source-1"] });
+    expect(invoke).toHaveBeenNthCalledWith(6, "cancel_scan", { scanId: "scan-1" });
+    expect(invoke).toHaveBeenNthCalledWith(7, "get_scan_status", { scanId: "scan-1" });
+    expect(invoke).toHaveBeenNthCalledWith(8, "get_index_status", undefined);
+    expect(invoke).toHaveBeenNthCalledWith(9, "get_index_statistics", undefined);
+    expect(invoke).toHaveBeenNthCalledWith(10, "list_scan_errors", { scanId: "scan-1" });
+    expect(invoke).toHaveBeenNthCalledWith(11, "list_extensions", undefined);
+    expect(invoke).toHaveBeenNthCalledWith(12, "update_extensions", {
       extensions: ["pdf", "docx"],
     });
   });

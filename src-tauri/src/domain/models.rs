@@ -56,6 +56,13 @@ pub struct IndexSource {
     pub last_success_at: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DroppedSourcePathFilter {
+    pub candidate_paths: Vec<String>,
+    pub ignored_file_count: usize,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SourceStatus {
