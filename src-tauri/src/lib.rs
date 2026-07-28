@@ -139,6 +139,7 @@ fn run_desktop() -> Result<(), String> {
             commands::topics::accept_organize_suggestion,
             commands::topics::dismiss_organize_suggestion,
             commands::search::search_topics,
+            commands::statistics::get_index_statistics,
             commands::search::get_topic_detail,
             commands::search::open_document,
             commands::search::reveal_document,

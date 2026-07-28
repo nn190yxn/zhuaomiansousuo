@@ -1,6 +1,8 @@
 use document_index_core::{
     database::Database,
-    domain::models::{SearchMatchField, SearchQuery, SortDirection, SortField},
+    domain::models::{
+        DocumentAvailability, SearchMatchField, SearchQuery, SortDirection, SortField,
+    },
     repositories::{
         DocumentRecord, DocumentRepository, ExtensionRuleRecord, ExtensionRuleRepository,
         IndexSourceRecord, IndexSourceRepository, ScanErrorRecord, ScanRepository, ScanRunRecord,
@@ -888,6 +890,11 @@ fn search_service_matches_metadata_filters_and_pages_topics_stably() {
         topic("topic-normalized", "Archive", "2026-07-24T08:00:00Z"),
         topic("topic-path", "Delta", "2026-07-24T08:00:00Z"),
         topic("topic-edge", "Boundary", "2026-07-24T08:00:00Z"),
+        topic(
+            "topic-inaccessible",
+            "Unavailable sheet",
+            "2026-07-24T08:00:00Z",
+        ),
     ] {
         topics.upsert(&record).unwrap();
     }
@@ -940,13 +947,33 @@ fn search_service_matches_metadata_filters_and_pages_topics_stably() {
         "scan-a",
     );
     boundary.absolute_path = "C:/Documents/source-a/Finance-Archive/Edge.docx".into();
+    let mut inaccessible = document(
+        "doc-inaccessible",
+        "source-b",
+        "topic-inaccessible",
+        "Unavailable.xlsx",
+        Some("2026-07-24T14:00:00Z"),
+        Some("2026-07-24T16:00:00Z"),
+        "scan-a",
+    );
+    inaccessible.extension = "xlsx".into();
+    inaccessible.availability = "inaccessible".into();
     DocumentRepository::new(&database)
-        .upsert_batch(&[by_title, by_file, by_normalized, by_path, boundary])
+        .upsert_batch(&[
+            by_title,
+            by_file,
+            by_normalized,
+            by_path,
+            boundary,
+            inaccessible,
+        ])
         .unwrap();
 
     let query = |text: &str, page: u32, page_size: u32| SearchQuery {
         text: text.into(),
         source_ids: Vec::new(),
+        extensions: Vec::new(),
+        availabilities: Vec::new(),
         directory: None,
         created_from: None,
         created_to: None,
@@ -1022,6 +1049,15 @@ fn search_service_matches_metadata_filters_and_pages_topics_stably() {
     assert_eq!(filtered.total, 1);
     assert_eq!(filtered.items[0].id, "topic-title");
 
+    let mut availability_filtered = query("", 1, 100);
+    availability_filtered.extensions = vec![".XLSX".into()];
+    availability_filtered.availabilities = vec![DocumentAvailability::Inaccessible];
+    let availability_filtered = SearchService::new(&database)
+        .search_topics(availability_filtered)
+        .unwrap();
+    assert_eq!(availability_filtered.total, 1);
+    assert_eq!(availability_filtered.items[0].id, "topic-inaccessible");
+
     let first = SearchService::new(&database)
         .search_topics(query("", 1, 2))
         .unwrap();
@@ -1055,6 +1091,8 @@ fn search_service_rejects_reversed_time_ranges() {
         .search_topics(SearchQuery {
             text: String::new(),
             source_ids: Vec::new(),
+            extensions: Vec::new(),
+            availabilities: Vec::new(),
             directory: None,
             created_from: Some("2026-07-25T00:00:00Z".into()),
             created_to: Some("2026-07-24T00:00:00Z".into()),

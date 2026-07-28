@@ -207,6 +207,8 @@ pub enum PreviewLimitReason {
 pub struct SearchQuery {
     pub text: String,
     pub source_ids: Vec<SourceId>,
+    pub extensions: Vec<String>,
+    pub availabilities: Vec<DocumentAvailability>,
     pub directory: Option<String>,
     pub created_from: Option<String>,
     pub created_to: Option<String>,
@@ -216,6 +218,36 @@ pub struct SearchQuery {
     pub sort_direction: SortDirection,
     pub page: u32,
     pub page_size: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StatisticsBucket {
+    pub value: String,
+    pub count: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceStatistics {
+    pub source_id: SourceId,
+    pub display_name: String,
+    pub count: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IndexStatistics {
+    pub document_count: u64,
+    pub topic_count: u64,
+    pub total_size_bytes: u64,
+    pub pending_organization_count: u64,
+    pub failure_count: u64,
+    pub updated_at: Option<String>,
+    pub by_source: Vec<SourceStatistics>,
+    pub by_extension: Vec<StatisticsBucket>,
+    pub by_availability: Vec<StatisticsBucket>,
+    pub by_grouping_confidence: Vec<StatisticsBucket>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -357,6 +389,8 @@ mod tests {
         let query = SearchQuery {
             text: String::new(),
             source_ids: vec![],
+            extensions: vec![],
+            availabilities: vec![],
             directory: None,
             created_from: None,
             created_to: None,

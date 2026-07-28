@@ -11,6 +11,7 @@ mod scan_scheduler;
 mod search_service;
 mod shell_service;
 mod source_service;
+mod statistics_service;
 mod topic_service;
 #[cfg(any(feature = "desktop-app", test))]
 mod tray_service;
@@ -39,6 +40,7 @@ pub use scan_scheduler::{ScanScheduler, ScheduledScanState};
 pub use search_service::SearchService;
 pub use shell_service::{ShellAdapter, ShellService, SystemShellAdapter};
 pub use source_service::SourceService;
+pub use statistics_service::StatisticsService;
 pub use topic_service::TopicService;
 #[cfg(feature = "desktop-app")]
 pub use tray_service::TrayService;

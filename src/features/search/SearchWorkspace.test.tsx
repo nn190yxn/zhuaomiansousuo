@@ -156,6 +156,8 @@ describe("SearchWorkspace", () => {
     fireEvent.change(screen.getByLabelText("目录"), {
       target: { value: "C:\\资料\\年度" },
     });
+    fireEvent.change(screen.getByLabelText("扩展名"), { target: { value: ".PDF" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "可用状态" }), { target: { value: "missing" } });
     fireEvent.change(screen.getByLabelText("创建日期从"), {
       target: { value: "2026-06-01" },
     });
@@ -173,6 +175,8 @@ describe("SearchWorkspace", () => {
       expect(commandClient.searchTopics).toHaveBeenLastCalledWith(expect.objectContaining({
         text: "商业计划",
         sourceIds: ["source-1"],
+        extensions: ["pdf"],
+        availabilities: ["missing"],
         directory: "C:\\资料\\年度",
         createdFrom: "2026-06-01T00:00:00.000Z",
         createdTo: "2026-06-30T23:59:59.999Z",
@@ -262,6 +266,8 @@ describe("SearchWorkspace", () => {
     fireEvent.change(screen.getByRole("searchbox", { name: "搜索资料" }), { target: { value: "合同" } });
     fireEvent.change(screen.getByRole("combobox", { name: "索引位置" }), { target: { value: "source-1" } });
     fireEvent.change(screen.getByLabelText("目录"), { target: { value: "C:\\资料\\合同" } });
+    fireEvent.change(screen.getByLabelText("扩展名"), { target: { value: "docx" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "可用状态" }), { target: { value: "inaccessible" } });
     fireEvent.change(screen.getByLabelText("创建日期从"), { target: { value: "2026-01-01" } });
     fireEvent.change(screen.getByLabelText("创建日期至"), { target: { value: "2026-01-31" } });
     fireEvent.change(screen.getByLabelText("修改日期从"), { target: { value: "2026-02-01" } });
@@ -273,6 +279,8 @@ describe("SearchWorkspace", () => {
     expect(screen.getByRole("searchbox", { name: "搜索资料" })).toHaveValue("");
     expect(screen.getByRole("combobox", { name: "索引位置" })).toHaveValue("");
     expect(screen.getByLabelText("目录")).toHaveValue("");
+    expect(screen.getByLabelText("扩展名")).toHaveValue("");
+    expect(screen.getByRole("combobox", { name: "可用状态" })).toHaveValue("");
     expect(screen.getByLabelText("创建日期从")).toHaveValue("");
     expect(screen.getByLabelText("创建日期至")).toHaveValue("");
     expect(screen.getByLabelText("修改日期从")).toHaveValue("");
@@ -282,6 +290,8 @@ describe("SearchWorkspace", () => {
       expect(commandClient.searchTopics).toHaveBeenLastCalledWith(expect.objectContaining({
         text: "",
         sourceIds: [],
+        extensions: [],
+        availabilities: [],
         sortBy: "modifiedAt",
         sortDirection: "desc",
         page: 1,

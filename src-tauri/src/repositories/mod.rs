@@ -6,6 +6,7 @@ mod records;
 mod scans;
 mod search;
 mod sources;
+mod statistics;
 mod topics;
 
 pub use backup::{
@@ -22,4 +23,5 @@ pub use records::{
 pub use scans::ScanRepository;
 pub use search::SearchRepository;
 pub use sources::IndexSourceRepository;
+pub use statistics::StatisticsRepository;
 pub use topics::TopicRepository;

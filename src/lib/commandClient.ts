@@ -47,6 +47,7 @@ export const commandClient = {
   cancelScan: (scanId: string) => invokeCommand("cancel_scan", { scanId }),
   getScanStatus: (scanId: string) => invokeCommand("get_scan_status", { scanId }),
   getIndexStatus: () => invokeCommand("get_index_status"),
+  getIndexStatistics: () => invokeCommand("get_index_statistics"),
   listScanErrors: (scanId?: string) => invokeCommand("list_scan_errors", { scanId }),
   listExtensions: () => invokeCommand("list_extensions"),
   updateExtensions: (extensions: string[]) => invokeCommand("update_extensions", { extensions }),

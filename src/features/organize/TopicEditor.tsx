@@ -10,6 +10,8 @@ type TopicEditorProps = {
 const TOPIC_QUERY = {
   text: "",
   sourceIds: [],
+  extensions: [],
+  availabilities: [],
   sortBy: "modifiedAt" as const,
   sortDirection: "desc" as const,
   page: 1,

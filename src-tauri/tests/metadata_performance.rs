@@ -57,6 +57,8 @@ fn common_metadata_searches_complete_within_500ms_after_warmup() {
     let browse = SearchQuery {
         text: String::new(),
         source_ids: Vec::new(),
+        extensions: Vec::new(),
+        availabilities: Vec::new(),
         directory: None,
         created_from: None,
         created_to: None,

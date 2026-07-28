@@ -46,6 +46,8 @@ fn search(
         .search_topics(SearchQuery {
             text: text.into(),
             source_ids: Vec::new(),
+            extensions: Vec::new(),
+            availabilities: Vec::new(),
             directory: None,
             created_from: None,
             created_to: None,

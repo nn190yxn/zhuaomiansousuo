@@ -1,7 +1,7 @@
 import { Fragment, forwardRef, useDeferredValue, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 
-import type { DocumentSummary, IndexSource, Page, SearchMatch, SearchQuery, TopicSummary } from "../../domain/models";
+import type { DocumentSummary, IndexSource, Page, SearchFilters, SearchMatch, SearchQuery, TopicSummary } from "../../domain/models";
 import { commandClient } from "../../lib/commandClient";
 import { PreviewPane } from "../preview/PreviewPane";
 import { readPreferences, updatePreferences } from "../settings/productivityPreference";
@@ -12,6 +12,8 @@ import { clearSearchHistory, readSearchHistory, recordSearch, removeSearchHistor
 const BASE_QUERY: SearchQuery = {
   text: "",
   sourceIds: [],
+  extensions: [],
+  availabilities: [],
   sortBy: "modifiedAt",
   sortDirection: "desc",
   page: 1,
@@ -31,12 +33,13 @@ export interface SearchWorkspaceHandle {
 
 interface SearchWorkspaceProps {
   focusRequest?: number;
+  initialFilters?: SearchFilters;
   libraryMode?: boolean;
 }
 
-export const SearchWorkspace = forwardRef<SearchWorkspaceHandle, SearchWorkspaceProps>(function SearchWorkspace({ focusRequest = 0, libraryMode = false }, ref) {
+export const SearchWorkspace = forwardRef<SearchWorkspaceHandle, SearchWorkspaceProps>(function SearchWorkspace({ focusRequest = 0, initialFilters, libraryMode = false }, ref) {
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const [query, setQuery] = useState<SearchQuery>(createDefaultQuery);
+  const [query, setQuery] = useState<SearchQuery>(() => createDefaultQuery(initialFilters));
   const deferredText = useDeferredValue(query.text);
   const [sources, setSources] = useState<IndexSource[]>([]);
   const [results, setResults] = useState<Page<TopicSummary>>(EMPTY_PAGE);
@@ -92,6 +95,8 @@ export const SearchWorkspace = forwardRef<SearchWorkspaceHandle, SearchWorkspace
     query.createdFrom,
     query.createdTo,
     query.directory,
+    query.extensions,
+    query.availabilities,
     query.modifiedFrom,
     query.modifiedTo,
     query.page,
@@ -232,6 +237,30 @@ export const SearchWorkspace = forwardRef<SearchWorkspaceHandle, SearchWorkspace
               placeholder="按完整目录筛选"
               value={query.directory ?? ""}
             />
+          </label>
+          <label>
+            <span>扩展名</span>
+            <input
+              onChange={(event) => updateQuery({ extensions: normalizeExtensionFilter(event.target.value) })}
+              placeholder="例如 pdf"
+              value={query.extensions[0] ?? ""}
+            />
+          </label>
+          <label>
+            <span>可用状态</span>
+            <select
+              onChange={(event) => updateQuery({
+                availabilities: event.target.value
+                  ? [event.target.value as SearchQuery["availabilities"][number]]
+                  : [],
+              })}
+              value={query.availabilities[0] ?? ""}
+            >
+              <option value="">可用文件</option>
+              <option value="available">可用</option>
+              <option value="missing">缺失</option>
+              <option value="inaccessible">不可访问</option>
+            </select>
           </label>
           <label>
             <span>创建日期从</span>
@@ -435,12 +464,19 @@ function readSplitPreference() {
   return readPreferences().workspaceSplit;
 }
 
-function createDefaultQuery(): SearchQuery {
+function createDefaultQuery(initialFilters?: SearchFilters): SearchQuery {
   return {
     ...BASE_QUERY,
-    sourceIds: [],
+    sourceIds: initialFilters?.sourceIds ?? [],
+    extensions: initialFilters?.extensions ?? [],
+    availabilities: initialFilters?.availabilities ?? [],
     sortBy: readPreferences().defaultTimeDimension,
   };
+}
+
+function normalizeExtensionFilter(value: string) {
+  const extension = value.trim().replace(/^\./, "").toLowerCase();
+  return extension ? [extension] : [];
 }
 
 function localDate(value: string, hours: number, minutes: number, seconds: number, milliseconds: number) {

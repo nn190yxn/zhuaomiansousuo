@@ -40,6 +40,7 @@ describe("commandClient", () => {
     await commandClient.cancelScan("scan-1");
     await commandClient.getScanStatus("scan-1");
     await commandClient.getIndexStatus();
+    await commandClient.getIndexStatistics();
     await commandClient.listScanErrors("scan-1");
     await commandClient.listExtensions();
     await commandClient.updateExtensions(["pdf", "docx"]);
@@ -52,9 +53,10 @@ describe("commandClient", () => {
     expect(invoke).toHaveBeenNthCalledWith(3, "cancel_scan", { scanId: "scan-1" });
     expect(invoke).toHaveBeenNthCalledWith(4, "get_scan_status", { scanId: "scan-1" });
     expect(invoke).toHaveBeenNthCalledWith(5, "get_index_status", undefined);
-    expect(invoke).toHaveBeenNthCalledWith(6, "list_scan_errors", { scanId: "scan-1" });
-    expect(invoke).toHaveBeenNthCalledWith(7, "list_extensions", undefined);
-    expect(invoke).toHaveBeenNthCalledWith(8, "update_extensions", {
+    expect(invoke).toHaveBeenNthCalledWith(6, "get_index_statistics", undefined);
+    expect(invoke).toHaveBeenNthCalledWith(7, "list_scan_errors", { scanId: "scan-1" });
+    expect(invoke).toHaveBeenNthCalledWith(8, "list_extensions", undefined);
+    expect(invoke).toHaveBeenNthCalledWith(9, "update_extensions", {
       extensions: ["pdf", "docx"],
     });
   });
@@ -124,6 +126,8 @@ describe("commandClient", () => {
     const query = {
       text: "plan",
       sourceIds: ["source-1"],
+      extensions: ["pdf"],
+      availabilities: ["available" as const],
       sortBy: "modifiedAt" as const,
       sortDirection: "desc" as const,
       page: 1,

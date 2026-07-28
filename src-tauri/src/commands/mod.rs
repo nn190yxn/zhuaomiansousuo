@@ -12,4 +12,6 @@ pub mod preview;
 #[cfg(feature = "desktop-app")]
 pub mod search;
 #[cfg(feature = "desktop-app")]
+pub mod statistics;
+#[cfg(feature = "desktop-app")]
 pub mod topics;

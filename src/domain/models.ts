@@ -127,6 +127,8 @@ export interface PreviewSession {
 export interface SearchQuery {
   text: string;
   sourceIds: SourceId[];
+  extensions: string[];
+  availabilities: DocumentAvailability[];
   directory?: string;
   createdFrom?: string;
   createdTo?: string;
@@ -136,6 +138,36 @@ export interface SearchQuery {
   sortDirection: SortDirection;
   page: number;
   pageSize: number;
+}
+
+export interface SearchFilters {
+  sourceIds?: SourceId[];
+  extensions?: string[];
+  availabilities?: DocumentAvailability[];
+}
+
+export interface StatisticsBucket {
+  value: string;
+  count: number;
+}
+
+export interface SourceStatistics {
+  sourceId: SourceId;
+  displayName: string;
+  count: number;
+}
+
+export interface IndexStatistics {
+  documentCount: number;
+  topicCount: number;
+  totalSizeBytes: number;
+  pendingOrganizationCount: number;
+  failureCount: number;
+  updatedAt?: string;
+  bySource: SourceStatistics[];
+  byExtension: StatisticsBucket[];
+  byAvailability: StatisticsBucket[];
+  byGroupingConfidence: StatisticsBucket[];
 }
 
 export interface Page<T> {

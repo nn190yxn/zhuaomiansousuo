@@ -731,6 +731,8 @@ mod tests {
             .search_topics(SearchQuery {
                 text: secret_body.into(),
                 source_ids: vec![],
+                extensions: vec![],
+                availabilities: vec![],
                 directory: None,
                 created_from: None,
                 created_to: None,

@@ -4,7 +4,10 @@ use crate::{
     database::Database,
     domain::{
         error::DomainError,
-        models::{SearchMatch, SearchMatchField, SearchQuery, SortDirection, SortField, TextRange},
+        models::{
+            DocumentAvailability, SearchMatch, SearchMatchField, SearchQuery, SortDirection,
+            SortField, TextRange,
+        },
     },
 };
 
@@ -191,7 +194,7 @@ impl<'a> SearchRepository<'a> {
 }
 
 fn search_filters(query: &SearchQuery) -> (String, String, Vec<Value>) {
-    let mut clauses = vec!["d.availability = 'available'".to_owned()];
+    let mut clauses = Vec::new();
     let mut values = Vec::new();
     let from = if let Some(fts_query) = fts_query(&query.text) {
         values.push(Value::from(fts_query));
@@ -200,6 +203,29 @@ fn search_filters(query: &SearchQuery) -> (String, String, Vec<Value>) {
     } else {
         "documents d"
     };
+
+    let availabilities = query
+        .availabilities
+        .iter()
+        .map(|availability| match availability {
+            DocumentAvailability::Available => "available",
+            DocumentAvailability::Missing => "missing",
+            DocumentAvailability::Inaccessible => "inaccessible",
+        })
+        .collect::<std::collections::BTreeSet<_>>();
+    if availabilities.is_empty() {
+        clauses.push("d.availability = 'available'".to_owned());
+    } else {
+        let placeholders = availabilities
+            .into_iter()
+            .map(|availability| {
+                values.push(Value::from(availability.to_owned()));
+                format!("?{}", values.len())
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        clauses.push(format!("d.availability IN ({placeholders})"));
+    }
 
     let source_ids = query
         .source_ids
@@ -217,6 +243,24 @@ fn search_filters(query: &SearchQuery) -> (String, String, Vec<Value>) {
             .collect::<Vec<_>>()
             .join(", ");
         clauses.push(format!("d.source_id IN ({placeholders})"));
+    }
+
+    let extensions = query
+        .extensions
+        .iter()
+        .map(|extension| extension.trim().trim_start_matches('.').to_lowercase())
+        .filter(|extension| !extension.is_empty())
+        .collect::<std::collections::BTreeSet<_>>();
+    if !extensions.is_empty() {
+        let placeholders = extensions
+            .into_iter()
+            .map(|extension| {
+                values.push(Value::from(extension));
+                format!("?{}", values.len())
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        clauses.push(format!("d.extension IN ({placeholders})"));
     }
 
     if let Some(directory) = query

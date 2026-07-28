@@ -5,6 +5,7 @@ import type {
   ExportResult,
   GroupingSuggestion,
   IndexStatus,
+  IndexStatistics,
   IndexSource,
   Page,
   PreviewSession,
@@ -83,6 +84,7 @@ export interface CommandContract {
   cancel_scan: { args: { scanId: ScanRunId }; output: ScanRun };
   get_scan_status: { args: { scanId: ScanRunId }; output: ScanProgress };
   get_index_status: { args: undefined; output: IndexStatus };
+  get_index_statistics: { args: undefined; output: IndexStatistics };
   list_scan_errors: { args: { scanId?: ScanRunId }; output: ScanError[] };
   list_extensions: { args: undefined; output: ExtensionRule[] };
   search_topics: { args: { query: SearchQuery }; output: Page<TopicSummary> };

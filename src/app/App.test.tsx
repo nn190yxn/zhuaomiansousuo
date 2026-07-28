@@ -34,6 +34,22 @@ vi.mock("../lib/commandClient", () => ({
       },
       version: 3,
     }),
+    getIndexStatistics: vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        documentCount: 1248,
+        topicCount: 416,
+        totalSizeBytes: 1073741824,
+        pendingOrganizationCount: 12,
+        failureCount: 3,
+        updatedAt: "2026-07-24T12:30:00.000Z",
+        bySource: [{ sourceId: "source-1", displayName: "Archive", count: 1248 }],
+        byExtension: [{ value: "pdf", count: 1248 }],
+        byAvailability: [{ value: "available", count: 1248 }],
+        byGroupingConfidence: [{ value: "high", count: 416 }],
+      },
+      version: 3,
+    }),
     listSources: vi.fn().mockResolvedValue({
       ok: true,
       data: [{
@@ -147,6 +163,15 @@ describe("App", () => {
     expect(screen.getByRole("heading", { name: "检查需要人工确认的归组" })).toBeInTheDocument();
     expect(await screen.findByText("当前没有待确认的系统合并建议。")).toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole("button", { name: /统计/ }));
+    expect(await screen.findByRole("heading", { name: "看清索引构成与健康状态" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "按Archive筛选搜索" }));
+    await waitFor(() => {
+      expect(commandClient.searchTopics).toHaveBeenLastCalledWith(expect.objectContaining({
+        sourceIds: ["source-1"],
+      }));
+    });
+
     fireEvent.click(screen.getByRole("button", { name: /设置/ }));
     await screen.findByText("已注册");
     expect(screen.getByRole("heading", { name: "调整资料索引偏好" })).toBeInTheDocument();
@@ -172,7 +197,7 @@ describe("App", () => {
     expect(screen.getByRole("searchbox", { name: "搜索资料" })).toHaveFocus();
 
     fireEvent.keyDown(window, { key: "5", ctrlKey: true });
-    expect(await screen.findByRole("heading", { name: "调整资料索引偏好" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "看清索引构成与健康状态" })).toBeInTheDocument();
   });
 
   it("guides a first-time user to add an index location", async () => {
