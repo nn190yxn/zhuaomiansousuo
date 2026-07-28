@@ -76,11 +76,24 @@ vi.mock("../lib/commandClient", () => ({
       data: { status: "registered", registeredShortcut: "Ctrl+Shift+F", requestedShortcut: "Ctrl+Shift+F" },
       version: 0,
     }),
+    configureScheduledScan: vi.fn().mockResolvedValue({
+      ok: true,
+      data: { notificationsEnabled: true },
+      version: 0,
+    }),
+    getScheduledScanState: vi.fn().mockResolvedValue({
+      ok: true,
+      data: { notificationsEnabled: true },
+      version: 0,
+    }),
   },
 }));
 
 vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn().mockResolvedValue(vi.fn()),
+}));
+vi.mock("../lib/notificationPermission", () => ({
+  isNotificationPermissionGranted: vi.fn().mockResolvedValue(true),
 }));
 
 describe("App", () => {

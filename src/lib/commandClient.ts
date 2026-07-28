@@ -34,6 +34,11 @@ export const commandClient = {
   restoreIndexBackup: (path: string) => invokeCommand("restore_index_backup", { path }),
   getShortcutState: () => invokeCommand("get_shortcut_state"),
   updateGlobalShortcut: (shortcut: string) => invokeCommand("update_global_shortcut", { shortcut }),
+  configureScheduledScan: (
+    schedule: CommandContract["configure_scheduled_scan"]["args"]["schedule"],
+    notificationsEnabled: boolean,
+  ) => invokeCommand("configure_scheduled_scan", { schedule, notificationsEnabled }),
+  getScheduledScanState: () => invokeCommand("get_scheduled_scan_state"),
   listSources: () => invokeCommand("list_sources"),
   addSource: (path: string) => invokeCommand("add_source", { path }),
   setSourceEnabled: (sourceId: string, enabled: boolean) =>

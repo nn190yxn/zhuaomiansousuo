@@ -6,6 +6,9 @@ import { commandClient } from "../../lib/commandClient";
 import { BackupSettings } from "./BackupSettings";
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(), save: vi.fn() }));
+vi.mock("../../lib/notificationPermission", () => ({
+  ensureNotificationPermission: vi.fn().mockResolvedValue("granted"),
+}));
 vi.mock("../../lib/commandClient", () => ({
   commandClient: {
     exportIndexBackup: vi.fn(),
@@ -18,6 +21,16 @@ vi.mock("../../lib/commandClient", () => ({
     updateGlobalShortcut: vi.fn().mockResolvedValue({
       ok: true,
       data: { status: "registered", registeredShortcut: "Ctrl+Shift+F", requestedShortcut: "Ctrl+Shift+F" },
+      version: 0,
+    }),
+    getScheduledScanState: vi.fn().mockResolvedValue({
+      ok: true,
+      data: { notificationsEnabled: false },
+      version: 0,
+    }),
+    configureScheduledScan: vi.fn().mockResolvedValue({
+      ok: true,
+      data: { notificationsEnabled: false },
       version: 0,
     }),
   },

@@ -8,7 +8,10 @@ use crate::{
         models::{ExtensionRule, IndexSource, IndexStatus, ScanError, ScanProgress, ScanRun},
     },
     repositories::{ScanErrorRecord, ScanRepository},
-    services::{ProgressSink, ScanCoordinator, SourceService, TrayService, WatchService},
+    services::{
+        NotificationService, ProgressSink, ScanCoordinator, SourceService, TrayService,
+        WatchService,
+    },
 };
 
 const SCAN_PROGRESS_EVENT: &str = "scan-progress";
@@ -136,6 +139,8 @@ pub fn update_extensions(
 pub fn progress_sink(app: AppHandle) -> ProgressSink {
     Arc::new(move |progress| {
         app.state::<Arc<TrayService>>().track_scan(&progress.run);
+        app.state::<Arc<NotificationService>>()
+            .handle_progress(&progress);
         let _ = app.emit(SCAN_PROGRESS_EVENT, progress);
     })
 }

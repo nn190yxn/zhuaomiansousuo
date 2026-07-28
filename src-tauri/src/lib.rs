@@ -92,8 +92,15 @@ fn run_desktop() -> Result<(), String> {
             ));
             shortcut_service.register(services::DEFAULT_GLOBAL_SEARCH_SHORTCUT);
             app.manage(shortcut_service);
+            let notification_service = Arc::new(services::NotificationService::new(
+                services::SystemNotificationAdapter::new(app.handle().clone()),
+            ));
+            app.manage(notification_service);
             services::SourceService::new(coordinator.database()).list_sources()?;
             let progress_sink = commands::indexing::progress_sink(app.handle().clone());
+            let scheduler =
+                services::ScanScheduler::new(Arc::clone(&coordinator), progress_sink.clone());
+            app.manage(scheduler);
             for run in coordinator.resume_unfinished(progress_sink.clone())? {
                 tray.track_scan(&run);
             }
@@ -112,6 +119,8 @@ fn run_desktop() -> Result<(), String> {
             commands::backup::restore_index_backup,
             commands::desktop::get_shortcut_state,
             commands::desktop::update_global_shortcut,
+            commands::desktop::configure_scheduled_scan,
+            commands::desktop::get_scheduled_scan_state,
             commands::health::health,
             commands::indexing::list_sources,
             commands::indexing::add_source,
@@ -157,6 +166,7 @@ fn shutdown_desktop(app: &tauri::AppHandle) {
 
     let tray = app.state::<Arc<services::TrayService>>();
     tray.request_exit();
+    app.state::<Arc<services::ScanScheduler>>().shutdown();
     let _ = app.state::<Arc<services::PreviewService>>().shutdown();
     let _ = app.state::<Arc<services::WatchService>>().shutdown();
     tray.shutdown(app);

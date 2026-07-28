@@ -7,6 +7,7 @@ mod name_normalizer;
 mod preview_service;
 mod recycle_bin_service;
 mod scan_coordinator;
+mod scan_scheduler;
 mod search_service;
 mod shell_service;
 mod source_service;
@@ -21,8 +22,9 @@ pub use backup_service::{
 };
 pub use batch_file_service::BatchFileService;
 pub use desktop_integration::{
-    AutostartAdapter, NotificationAdapter, ShortcutAdapter, ShortcutRegistrationState,
-    ShortcutRegistrationStatus, ShortcutService, DEFAULT_GLOBAL_SEARCH_SHORTCUT,
+    AutostartAdapter, NotificationAdapter, NotificationService, NotificationState, ShortcutAdapter,
+    ShortcutRegistrationState, ShortcutRegistrationStatus, ShortcutService,
+    DEFAULT_GLOBAL_SEARCH_SHORTCUT,
 };
 #[cfg(feature = "desktop-app")]
 pub use desktop_integration::{
@@ -33,6 +35,7 @@ pub use name_normalizer::{NameNormalizer, NormalizedFileName};
 pub use preview_service::PreviewService;
 pub use recycle_bin_service::{RecycleBinAdapter, RecycleBinService, SystemRecycleBinAdapter};
 pub use scan_coordinator::{ProgressSink, ReconcileSummary, ScanCoordinator};
+pub use scan_scheduler::{ScanScheduler, ScheduledScanState};
 pub use search_service::SearchService;
 pub use shell_service::{ShellAdapter, ShellService, SystemShellAdapter};
 pub use source_service::SourceService;

@@ -11,6 +11,7 @@ import { readTheme, saveTheme } from "../features/settings/themePreference";
 import type { AppTheme } from "../features/settings/themePreference";
 import { SourceManager } from "../features/sources/SourceManager";
 import { commandClient } from "../lib/commandClient";
+import { isNotificationPermissionGranted } from "../lib/notificationPermission";
 
 type WorkspaceView = "search" | "library" | "organize" | "sources" | "settings";
 
@@ -98,7 +99,12 @@ export function App() {
       if (active) stopFocusListening = unlisten;
       else unlisten();
     }).catch(() => {});
-    void commandClient.updateGlobalShortcut(readPreferences().globalSearchShortcut);
+    const preferences = readPreferences();
+    void commandClient.updateGlobalShortcut(preferences.globalSearchShortcut);
+    void isNotificationPermissionGranted().then((permissionGranted) => commandClient.configureScheduledScan(
+      preferences.scanSchedule,
+      preferences.notificationsEnabled && permissionGranted,
+    ));
 
     return () => {
       active = false;

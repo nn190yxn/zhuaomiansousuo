@@ -293,7 +293,7 @@ fn valid_shortcut(shortcut: &str) -> bool {
             .is_some_and(|number| (1..=24).contains(&number))
 }
 
-fn validate_scan_schedule(schedule: &ScanSchedule) -> Result<(), DomainError> {
+pub(crate) fn validate_scan_schedule(schedule: &ScanSchedule) -> Result<(), DomainError> {
     let valid = if !schedule.enabled {
         schedule.mode.is_none()
             && schedule.local_time.is_none()

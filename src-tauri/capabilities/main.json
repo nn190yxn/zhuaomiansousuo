@@ -3,5 +3,5 @@
   "identifier": "main-capability",
   "description": "Main window access to controlled document-index commands and native file selection",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:allow-open", "dialog:allow-save"]
+  "permissions": ["core:default", "dialog:allow-open", "dialog:allow-save", "notification:default"]
 }

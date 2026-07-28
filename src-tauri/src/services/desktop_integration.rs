@@ -1,6 +1,11 @@
-use std::sync::Mutex;
+use std::{
+    collections::{HashSet, VecDeque},
+    sync::Mutex,
+};
 
 use serde::Serialize;
+
+use crate::domain::models::{ScanProgress, ScanStatus};
 
 #[cfg(feature = "desktop-app")]
 use tauri::AppHandle;
@@ -139,6 +144,115 @@ pub trait NotificationAdapter: Send + Sync {
     fn notify(&self, title: &str, body: &str) -> Result<(), String>;
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationState {
+    pub enabled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_error: Option<String>,
+}
+
+struct NotificationRuntimeState {
+    enabled: bool,
+    last_error: Option<String>,
+    notified_scan_ids: HashSet<String>,
+    notified_scan_order: VecDeque<String>,
+}
+
+pub struct NotificationService {
+    adapter: Box<dyn NotificationAdapter>,
+    state: Mutex<NotificationRuntimeState>,
+}
+
+impl NotificationService {
+    pub fn new(adapter: impl NotificationAdapter + 'static) -> Self {
+        Self {
+            adapter: Box::new(adapter),
+            state: Mutex::new(NotificationRuntimeState {
+                enabled: false,
+                last_error: None,
+                notified_scan_ids: HashSet::new(),
+                notified_scan_order: VecDeque::new(),
+            }),
+        }
+    }
+
+    pub fn configure(&self, enabled: bool) -> NotificationState {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.enabled = enabled;
+        if !enabled {
+            state.last_error = None;
+        }
+        notification_state(&state)
+    }
+
+    pub fn state(&self) -> NotificationState {
+        let state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        notification_state(&state)
+    }
+
+    pub fn handle_progress(&self, progress: &ScanProgress) {
+        let (title, body) = match progress.run.status {
+            ScanStatus::Completed => (
+                "资料索引扫描完成",
+                format!(
+                    "已处理 {} 项，失败 {} 项。",
+                    progress.run.processed_count, progress.run.failure_count
+                ),
+            ),
+            ScanStatus::Failed => (
+                "资料索引扫描失败",
+                format!(
+                    "已处理 {} 项，失败 {} 项。",
+                    progress.run.processed_count, progress.run.failure_count
+                ),
+            ),
+            _ => return,
+        };
+
+        {
+            let mut state = self
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if !state.enabled || state.notified_scan_ids.contains(&progress.run.id) {
+                return;
+            }
+            state.notified_scan_ids.insert(progress.run.id.clone());
+            state.notified_scan_order.push_back(progress.run.id.clone());
+            while state.notified_scan_order.len() > 128 {
+                if let Some(scan_id) = state.notified_scan_order.pop_front() {
+                    state.notified_scan_ids.remove(&scan_id);
+                }
+            }
+        }
+
+        let last_error = self
+            .adapter
+            .notify(title, &body)
+            .err()
+            .map(|_| "系统通知发送失败。".to_owned());
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.last_error = last_error;
+    }
+}
+
+fn notification_state(state: &NotificationRuntimeState) -> NotificationState {
+    NotificationState {
+        enabled: state.enabled,
+        last_error: state.last_error.clone(),
+    }
+}
+
 #[cfg(feature = "desktop-app")]
 #[derive(Clone)]
 pub struct SystemNotificationAdapter {
@@ -247,6 +361,25 @@ mod tests {
         }
     }
 
+    impl NotificationAdapter for RecordingAdapter {
+        fn notify(&self, title: &str, body: &str) -> Result<(), String> {
+            self.operations
+                .lock()
+                .unwrap()
+                .push(format!("notify:{title}:{body}"));
+            if self
+                .rejected
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|value| value == title)
+            {
+                return Err("notification unavailable".into());
+            }
+            Ok(())
+        }
+    }
+
     #[test]
     fn re_registers_before_releasing_the_previous_shortcut() {
         let adapter = RecordingAdapter::default();
@@ -287,5 +420,60 @@ mod tests {
             Some(DEFAULT_GLOBAL_SEARCH_SHORTCUT)
         );
         assert_eq!(state.requested_shortcut, "Ctrl+Alt+F");
+    }
+
+    fn scan_progress(id: &str, status: ScanStatus) -> ScanProgress {
+        ScanProgress {
+            run: crate::domain::models::ScanRun {
+                id: id.into(),
+                source_ids: vec!["source-a".into()],
+                status,
+                started_at: None,
+                completed_at: None,
+                discovered_count: 5,
+                processed_count: 4,
+                topic_count: 2,
+                suggestion_count: 1,
+                failure_count: 1,
+            },
+            current_path: None,
+            elapsed_ms: 100,
+        }
+    }
+
+    #[test]
+    fn terminal_scan_notifications_are_enabled_and_deduplicated() {
+        let adapter = RecordingAdapter::default();
+        let operations = adapter.operations.clone();
+        let service = NotificationService::new(adapter);
+        let completed = scan_progress("scan-a", ScanStatus::Completed);
+
+        service.handle_progress(&completed);
+        service.configure(true);
+        service.handle_progress(&completed);
+        service.handle_progress(&completed);
+        service.handle_progress(&scan_progress("scan-b", ScanStatus::Cancelled));
+
+        assert_eq!(operations.lock().unwrap().len(), 1);
+        assert_eq!(service.state().last_error, None);
+    }
+
+    #[test]
+    fn notification_failure_updates_only_notification_state() {
+        let adapter = RecordingAdapter::default();
+        adapter
+            .rejected
+            .lock()
+            .unwrap()
+            .push("资料索引扫描失败".into());
+        let service = NotificationService::new(adapter);
+        service.configure(true);
+
+        service.handle_progress(&scan_progress("scan-a", ScanStatus::Failed));
+
+        assert_eq!(
+            service.state().last_error.as_deref(),
+            Some("系统通知发送失败。")
+        );
     }
 }

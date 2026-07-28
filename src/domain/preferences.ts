@@ -37,3 +37,10 @@ export interface ShortcutRegistrationState {
   registeredShortcut?: string;
   requestedShortcut: string;
 }
+
+export interface DesktopAutomationState {
+  nextScheduledScanAt?: string;
+  lastSkippedReason?: string;
+  notificationsEnabled: boolean;
+  lastNotificationError?: string;
+}

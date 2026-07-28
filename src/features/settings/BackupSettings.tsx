@@ -3,7 +3,9 @@ import { useEffect, useState } from "react";
 
 import type { ShortcutRegistrationState } from "../../domain/preferences";
 import { commandClient } from "../../lib/commandClient";
+import { ensureNotificationPermission } from "../../lib/notificationPermission";
 import { AppearanceSettings } from "./AppearanceSettings";
+import { ProductivitySettings } from "./ProductivitySettings";
 import { readPreferences, updatePreferences, writePreferences } from "./productivityPreference";
 import type { AppTheme } from "./themePreference";
 
@@ -21,6 +23,7 @@ export function BackupSettings({ onRestored, onThemeChange, theme }: BackupSetti
   const [restorePath, setRestorePath] = useState<string>();
   const [shortcut, setShortcut] = useState(() => readPreferences().globalSearchShortcut);
   const [shortcutState, setShortcutState] = useState<ShortcutRegistrationState>();
+  const [productivityRevision, setProductivityRevision] = useState(0);
 
   useEffect(() => {
     void commandClient.getShortcutState().then((result) => {
@@ -91,6 +94,16 @@ export function BackupSettings({ onRestored, onThemeChange, theme }: BackupSetti
         setShortcut(result.data.preferences.globalSearchShortcut);
         const shortcutResult = await commandClient.updateGlobalShortcut(result.data.preferences.globalSearchShortcut);
         if (shortcutResult.ok) setShortcutState(shortcutResult.data);
+        const notificationsEnabled = result.data.preferences.notificationsEnabled
+          && await ensureNotificationPermission() === "granted";
+        if (notificationsEnabled !== result.data.preferences.notificationsEnabled) {
+          updatePreferences({ notificationsEnabled });
+        }
+        await commandClient.configureScheduledScan(
+          result.data.preferences.scanSchedule,
+          notificationsEnabled,
+        );
+        setProductivityRevision((current) => current + 1);
         onThemeChange(result.data.preferences.theme);
         setFeedback({ type: "success", message: `索引已恢复，已重新校验 ${result.data.sourceCount} 个索引位置。` });
         setRestorePath(undefined);
@@ -115,6 +128,7 @@ export function BackupSettings({ onRestored, onThemeChange, theme }: BackupSetti
       </header>
       {feedback && <p className={`backup-feedback backup-feedback-${feedback.type}`} role="status">{feedback.message}</p>}
       <AppearanceSettings onThemeChange={onThemeChange} theme={theme} />
+      <ProductivitySettings key={productivityRevision} />
       <section className="backup-section" aria-labelledby="shortcut-title">
         <div className="backup-section-heading">
           <div>

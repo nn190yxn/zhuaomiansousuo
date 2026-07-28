@@ -21,7 +21,12 @@ import type {
   TopicId,
   TopicSummary,
 } from "./models";
-import type { BackupPreferences, ShortcutRegistrationState } from "./preferences";
+import type {
+  BackupPreferences,
+  DesktopAutomationState,
+  ScanSchedule,
+  ShortcutRegistrationState,
+} from "./preferences";
 
 export type { BackupPreferences } from "./preferences";
 
@@ -69,6 +74,8 @@ export interface CommandContract {
   restore_index_backup: { args: { path: string }; output: BackupRestoreResult };
   get_shortcut_state: { args: undefined; output: ShortcutRegistrationState };
   update_global_shortcut: { args: { shortcut: string }; output: ShortcutRegistrationState };
+  configure_scheduled_scan: { args: { schedule: ScanSchedule; notificationsEnabled: boolean }; output: DesktopAutomationState };
+  get_scheduled_scan_state: { args: undefined; output: DesktopAutomationState };
   list_sources: { args: undefined; output: IndexSource[] };
   add_source: { args: { path: string }; output: IndexSource };
   set_source_enabled: { args: { sourceId: SourceId; enabled: boolean }; output: IndexSource };
