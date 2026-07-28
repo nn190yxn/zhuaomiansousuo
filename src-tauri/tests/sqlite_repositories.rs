@@ -1,6 +1,6 @@
 use document_index_core::{
     database::Database,
-    domain::models::{SearchQuery, SortDirection, SortField},
+    domain::models::{SearchMatchField, SearchQuery, SortDirection, SortField},
     repositories::{
         DocumentRecord, DocumentRepository, ExtensionRuleRecord, ExtensionRuleRepository,
         IndexSourceRecord, IndexSourceRepository, ScanErrorRecord, ScanRepository, ScanRunRecord,
@@ -919,7 +919,7 @@ fn search_service_matches_metadata_filters_and_pages_topics_stably() {
         Some("2026-07-24T14:00:00Z"),
         "scan-a",
     );
-    by_normalized.normalized_name = "quarterly archive".into();
+    by_normalized.normalized_name = "😀quarterly archive".into();
     let mut by_path = document(
         "doc-path",
         "source-a",
@@ -929,7 +929,7 @@ fn search_service_matches_metadata_filters_and_pages_topics_stably() {
         Some("2026-07-24T15:00:00Z"),
         "scan-a",
     );
-    by_path.absolute_path = "C:/Documents/source-a/Quarterly/Delta.docx".into();
+    by_path.absolute_path = "C:/Documents/source-a/<Quarterly>/Delta.docx".into();
     let mut boundary = document(
         "doc-edge",
         "source-a",
@@ -974,6 +974,40 @@ fn search_service_matches_metadata_filters_and_pages_topics_stably() {
             "topic-title"
         ]
     );
+    assert_eq!(
+        matching
+            .items
+            .iter()
+            .map(|topic| topic.search_match.as_ref().map(|value| value.field))
+            .collect::<Vec<_>>(),
+        [
+            Some(SearchMatchField::AbsolutePath),
+            Some(SearchMatchField::NormalizedName),
+            Some(SearchMatchField::FileName),
+            Some(SearchMatchField::TopicName),
+        ]
+    );
+    for topic in &matching.items {
+        let search_match = topic.search_match.as_ref().expect("search match");
+        let range = search_match.ranges.first().expect("match range");
+        let matched_text = search_match
+            .text
+            .chars()
+            .skip(range.start)
+            .take(range.end - range.start)
+            .collect::<String>();
+        assert_eq!(matched_text.to_lowercase(), "quarterly");
+    }
+    assert_eq!(
+        matching.items[1].search_match.as_ref().unwrap().ranges[0].start,
+        1
+    );
+    assert!(matching.items[0]
+        .search_match
+        .as_ref()
+        .unwrap()
+        .text
+        .contains("<Quarterly>"));
 
     let mut filtered = query("", 1, 100);
     filtered.source_ids = vec!["source-a".into()];
@@ -995,6 +1029,7 @@ fn search_service_matches_metadata_filters_and_pages_topics_stably() {
         .search_topics(query("", 2, 2))
         .unwrap();
     assert_eq!(first.total, 5);
+    assert!(first.items.iter().all(|topic| topic.search_match.is_none()));
     assert_eq!(
         first
             .items

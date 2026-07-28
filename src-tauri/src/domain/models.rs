@@ -73,6 +73,32 @@ pub struct TopicSummary {
     pub newest_created_document: Option<DocumentSummary>,
     pub recently_modified_document: Option<DocumentSummary>,
     pub grouping_confidence: GroupingConfidence,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub search_match: Option<SearchMatch>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchMatch {
+    pub field: SearchMatchField,
+    pub text: String,
+    pub ranges: Vec<TextRange>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SearchMatchField {
+    TopicName,
+    FileName,
+    NormalizedName,
+    AbsolutePath,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TextRange {
+    pub start: usize,
+    pub end: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

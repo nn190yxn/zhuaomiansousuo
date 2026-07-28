@@ -211,6 +211,7 @@ fn topic_detail(
             newest_created_document,
             recently_modified_document,
             grouping_confidence: grouping_confidence(&topic.grouping_confidence)?,
+            search_match: None,
         },
         canonical_name: topic.canonical_name,
         display_name_manual: topic.display_name_manual,

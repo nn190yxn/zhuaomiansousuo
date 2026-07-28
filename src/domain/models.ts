@@ -52,6 +52,20 @@ export interface TopicSummary {
   newestCreatedDocument?: DocumentSummary;
   recentlyModifiedDocument?: DocumentSummary;
   groupingConfidence: GroupingConfidence;
+  searchMatch?: SearchMatch;
+}
+
+export type SearchMatchField = "topicName" | "fileName" | "normalizedName" | "absolutePath";
+
+export interface TextRange {
+  start: number;
+  end: number;
+}
+
+export interface SearchMatch {
+  field: SearchMatchField;
+  text: string;
+  ranges: TextRange[];
 }
 
 export interface TopicDetail extends TopicSummary {

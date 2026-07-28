@@ -4,11 +4,18 @@ use crate::{
     database::Database,
     domain::{
         error::DomainError,
-        models::{SearchQuery, SortDirection, SortField},
+        models::{SearchMatch, SearchMatchField, SearchQuery, SortDirection, SortField, TextRange},
     },
 };
 
 const MAX_PAGE_SIZE: u32 = 100;
+const HIGHLIGHT_START: &str = "\u{e000}\u{e001}";
+const HIGHLIGHT_END: &str = "\u{e002}\u{e003}";
+
+pub struct SearchTopicHit {
+    pub topic_id: String,
+    pub search_match: Option<SearchMatch>,
+}
 
 pub struct SearchRepository<'a> {
     database: &'a Database,
@@ -41,20 +48,23 @@ impl<'a> SearchRepository<'a> {
         })
     }
 
-    pub fn search_topics(&self, query: &SearchQuery) -> Result<(Vec<String>, u64), DomainError> {
+    pub fn search_topics(
+        &self,
+        query: &SearchQuery,
+    ) -> Result<(Vec<SearchTopicHit>, u64), DomainError> {
         let page = query.page.max(1);
         let page_size = query.page_size.clamp(1, MAX_PAGE_SIZE);
         let offset = u64::from(page - 1) * u64::from(page_size);
         let (from, filters, filter_params) = search_filters(query);
         let aggregate = match (query.sort_by, query.sort_direction) {
-            (SortField::ModifiedAt, SortDirection::Asc) => "MIN(d.modified_at)",
-            (SortField::ModifiedAt, SortDirection::Desc) => "MAX(d.modified_at)",
-            (SortField::CreatedAt, SortDirection::Asc) => "MIN(d.created_at)",
-            (SortField::CreatedAt, SortDirection::Desc) => "MAX(d.created_at)",
-            (SortField::Version, SortDirection::Asc) => "MIN(d.version_sort_key)",
-            (SortField::Version, SortDirection::Desc) => "MAX(d.version_sort_key)",
-            (SortField::FileName, SortDirection::Asc) => "MIN(d.file_name COLLATE NOCASE)",
-            (SortField::FileName, SortDirection::Desc) => "MAX(d.file_name COLLATE NOCASE)",
+            (SortField::ModifiedAt, SortDirection::Asc) => "MIN(modified_at)",
+            (SortField::ModifiedAt, SortDirection::Desc) => "MAX(modified_at)",
+            (SortField::CreatedAt, SortDirection::Asc) => "MIN(created_at)",
+            (SortField::CreatedAt, SortDirection::Desc) => "MAX(created_at)",
+            (SortField::Version, SortDirection::Asc) => "MIN(version_sort_key)",
+            (SortField::Version, SortDirection::Desc) => "MAX(version_sort_key)",
+            (SortField::FileName, SortDirection::Asc) => "MIN(file_name COLLATE NOCASE)",
+            (SortField::FileName, SortDirection::Desc) => "MAX(file_name COLLATE NOCASE)",
         };
         let direction = match query.sort_direction {
             SortDirection::Asc => "ASC",
@@ -63,15 +73,54 @@ impl<'a> SearchRepository<'a> {
         let count_sql = format!("SELECT COUNT(DISTINCT d.topic_id) FROM {from} WHERE {filters}");
         let limit_parameter = filter_params.len() + 1;
         let offset_parameter = filter_params.len() + 2;
-        let page_sql = format!(
-            "WITH matched_topics AS (
-                SELECT d.topic_id, {aggregate} AS sort_value
-                FROM {from} WHERE {filters} GROUP BY d.topic_id
-             )
-             SELECT topic_id FROM matched_topics
-             ORDER BY sort_value IS NULL, sort_value COLLATE NOCASE {direction}, topic_id ASC
-             LIMIT ?{limit_parameter} OFFSET ?{offset_parameter}"
-        );
+        let has_text_query = fts_query(&query.text).is_some();
+        let page_sql = if has_text_query {
+            format!(
+                "WITH matched_documents AS (
+                    SELECT d.topic_id, d.id AS document_id, d.modified_at, d.created_at,
+                           d.version_sort_key, d.file_name,
+                           topic_search.topic_name, topic_search.normalized_name,
+                           topic_search.absolute_path,
+                           highlight(topic_search, 2, '{HIGHLIGHT_START}', '{HIGHLIGHT_END}') AS topic_name_highlight,
+                           highlight(topic_search, 3, '{HIGHLIGHT_START}', '{HIGHLIGHT_END}') AS file_name_highlight,
+                           highlight(topic_search, 4, '{HIGHLIGHT_START}', '{HIGHLIGHT_END}') AS normalized_name_highlight,
+                           highlight(topic_search, 5, '{HIGHLIGHT_START}', '{HIGHLIGHT_END}') AS absolute_path_highlight
+                    FROM {from} WHERE {filters}
+                 ),
+                 matched_topics AS (
+                    SELECT topic_id, {aggregate} AS sort_value
+                    FROM matched_documents GROUP BY topic_id
+                 ),
+                 ranked_matches AS (
+                    SELECT *, ROW_NUMBER() OVER (PARTITION BY topic_id ORDER BY document_id ASC) AS match_rank
+                    FROM matched_documents
+                 )
+                 SELECT matched_topics.topic_id,
+                        ranked_matches.topic_name, ranked_matches.topic_name_highlight,
+                        ranked_matches.file_name, ranked_matches.file_name_highlight,
+                        ranked_matches.normalized_name, ranked_matches.normalized_name_highlight,
+                        ranked_matches.absolute_path, ranked_matches.absolute_path_highlight
+                 FROM matched_topics
+                 JOIN ranked_matches ON ranked_matches.topic_id = matched_topics.topic_id
+                                    AND ranked_matches.match_rank = 1
+                 ORDER BY sort_value IS NULL, sort_value COLLATE NOCASE {direction}, matched_topics.topic_id ASC
+                 LIMIT ?{limit_parameter} OFFSET ?{offset_parameter}"
+            )
+        } else {
+            format!(
+                "WITH matched_documents AS (
+                    SELECT d.topic_id, d.modified_at, d.created_at, d.version_sort_key, d.file_name
+                    FROM {from} WHERE {filters}
+                 ),
+                 matched_topics AS (
+                    SELECT topic_id, {aggregate} AS sort_value
+                    FROM matched_documents GROUP BY topic_id
+                 )
+                 SELECT topic_id FROM matched_topics
+                 ORDER BY sort_value IS NULL, sort_value COLLATE NOCASE {direction}, topic_id ASC
+                 LIMIT ?{limit_parameter} OFFSET ?{offset_parameter}"
+            )
+        };
 
         self.database.read(|connection| {
             let total = connection.query_row(
@@ -83,10 +132,47 @@ impl<'a> SearchRepository<'a> {
             page_params.push(Value::from(i64::from(page_size)));
             page_params.push(Value::from(offset as i64));
             let mut statement = connection.prepare(&page_sql)?;
-            let topic_ids = statement
-                .query_map(params_from_iter(page_params.iter()), |row| row.get(0))?
+            let topic_hits = statement
+                .query_map(params_from_iter(page_params.iter()), |row| {
+                    let topic_id = row.get(0)?;
+                    let search_match = if has_text_query {
+                        let candidates = [
+                            (
+                                SearchMatchField::TopicName,
+                                row.get::<_, String>(1)?,
+                                row.get::<_, String>(2)?,
+                            ),
+                            (
+                                SearchMatchField::FileName,
+                                row.get::<_, String>(3)?,
+                                row.get::<_, String>(4)?,
+                            ),
+                            (
+                                SearchMatchField::NormalizedName,
+                                row.get::<_, String>(5)?,
+                                row.get::<_, String>(6)?,
+                            ),
+                            (
+                                SearchMatchField::AbsolutePath,
+                                row.get::<_, String>(7)?,
+                                row.get::<_, String>(8)?,
+                            ),
+                        ];
+                        candidates
+                            .into_iter()
+                            .find_map(|(field, original, highlighted)| {
+                                parse_highlighted(field, &original, &highlighted)
+                            })
+                    } else {
+                        None
+                    };
+                    Ok(SearchTopicHit {
+                        topic_id,
+                        search_match,
+                    })
+                })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
-            Ok((topic_ids, total))
+            Ok((topic_hits, total))
         })
     }
 
@@ -205,9 +291,59 @@ fn fts_query(value: &str) -> Option<String> {
     (!terms.is_empty()).then(|| terms.join(" AND "))
 }
 
+fn parse_highlighted(
+    field: SearchMatchField,
+    original: &str,
+    highlighted: &str,
+) -> Option<SearchMatch> {
+    let mut text = String::with_capacity(original.len());
+    let mut ranges = Vec::new();
+    let mut active_start = None;
+    let mut position = 0;
+    let mut remainder = highlighted;
+
+    while !remainder.is_empty() {
+        if let Some(next) = remainder.strip_prefix(HIGHLIGHT_START) {
+            if active_start.is_some() {
+                return None;
+            }
+            active_start = Some(position);
+            remainder = next;
+            continue;
+        }
+        if let Some(next) = remainder.strip_prefix(HIGHLIGHT_END) {
+            let start = active_start.take()?;
+            if start == position {
+                return None;
+            }
+            ranges.push(TextRange {
+                start,
+                end: position,
+            });
+            remainder = next;
+            continue;
+        }
+        let character = remainder.chars().next()?;
+        text.push(character);
+        position += 1;
+        remainder = &remainder[character.len_utf8()..];
+    }
+
+    if active_start.is_some() || ranges.is_empty() || text != original {
+        return None;
+    }
+    Some(SearchMatch {
+        field,
+        text,
+        ranges,
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::fts_query;
+    use crate::domain::models::{SearchMatchField, TextRange};
+
+    use super::{fts_query, parse_highlighted, HIGHLIGHT_END, HIGHLIGHT_START};
 
     #[test]
     fn fts_query_uses_safe_prefix_terms() {
@@ -216,5 +352,27 @@ mod tests {
             Some("\"Quarterly\"* AND \"plan\"* AND \"2026\"*".into())
         );
         assert_eq!(fts_query(" -- "), None);
+    }
+
+    #[test]
+    fn highlighted_ranges_use_unicode_character_offsets() {
+        let highlighted = format!("A😀{HIGHLIGHT_START}年度{HIGHLIGHT_END}计划");
+        let result = parse_highlighted(SearchMatchField::FileName, "A😀年度计划", &highlighted)
+            .expect("valid highlight");
+
+        assert_eq!(result.text, "A😀年度计划");
+        assert_eq!(result.ranges, vec![TextRange { start: 2, end: 4 }]);
+    }
+
+    #[test]
+    fn highlighted_ranges_reject_marker_collisions_and_unbalanced_markers() {
+        let collision = format!("原始{HIGHLIGHT_START}文本");
+        assert!(parse_highlighted(SearchMatchField::TopicName, &collision, &collision).is_none());
+        assert!(parse_highlighted(
+            SearchMatchField::TopicName,
+            "年度计划",
+            &format!("{HIGHLIGHT_START}年度计划")
+        )
+        .is_none());
     }
 }

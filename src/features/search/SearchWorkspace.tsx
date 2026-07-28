@@ -1,11 +1,13 @@
 import { Fragment, forwardRef, useDeferredValue, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 
-import type { DocumentSummary, IndexSource, Page, SearchQuery, TopicSummary } from "../../domain/models";
+import type { DocumentSummary, IndexSource, Page, SearchMatch, SearchQuery, TopicSummary } from "../../domain/models";
 import { commandClient } from "../../lib/commandClient";
 import { PreviewPane } from "../preview/PreviewPane";
 import { readPreferences, updatePreferences } from "../settings/productivityPreference";
 import { TopicDetailPanel } from "../topics/TopicDetailPanel";
+import { HighlightedText } from "./HighlightedText";
+import { clearSearchHistory, readSearchHistory, recordSearch, removeSearchHistory } from "./searchHistory";
 
 const BASE_QUERY: SearchQuery = {
   text: "",
@@ -48,6 +50,8 @@ export const SearchWorkspace = forwardRef<SearchWorkspaceHandle, SearchWorkspace
   const [searchRevision, setSearchRevision] = useState(0);
   const [confirmationOpen, setConfirmationOpen] = useState(false);
   const [dismissConfirmationRevision, setDismissConfirmationRevision] = useState(0);
+  const [searchHistory, setSearchHistory] = useState(readSearchHistory);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -68,6 +72,7 @@ export const SearchWorkspace = forwardRef<SearchWorkspaceHandle, SearchWorkspace
         if (!active) return;
         if (result.ok) {
           setResults(result.data);
+          if (deferredText.trim()) setSearchHistory(recordSearch(deferredText));
           setSelectedTopicId((current) =>
             result.data.items.some((topic) => topic.id === current) ? current : undefined,
           );
@@ -124,6 +129,10 @@ export const SearchWorkspace = forwardRef<SearchWorkspaceHandle, SearchWorkspace
         setSelectedTopicId(undefined);
         return true;
       }
+      if (historyOpen) {
+        setHistoryOpen(false);
+        return true;
+      }
       if (query.text) {
         updateQuery({ text: "" });
         return true;
@@ -149,6 +158,13 @@ export const SearchWorkspace = forwardRef<SearchWorkspaceHandle, SearchWorkspace
     setResizing(false);
   }
 
+  function selectHistory(queryText: string) {
+    updateQuery({ text: queryText });
+    setHistoryOpen(false);
+    setSearchRevision((current) => current + 1);
+    searchInputRef.current?.focus();
+  }
+
   return (
     <div className="search-workspace">
       <header className="search-toolbar">
@@ -157,17 +173,47 @@ export const SearchWorkspace = forwardRef<SearchWorkspaceHandle, SearchWorkspace
           <h2 id="workspace-title">{libraryMode ? "全部资料" : "搜索工作台"}</h2>
           <span>{loading ? "正在检索" : `${results.total} 个主题`}</span>
         </div>
-        <label className="search-field">
-          <span>搜索资料</span>
+        <div
+          className="search-field"
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setHistoryOpen(false);
+          }}
+        >
+          <label htmlFor="document-search-input">搜索资料</label>
           <input
             autoComplete="off"
-            onChange={(event) => updateQuery({ text: event.target.value })}
+            id="document-search-input"
+            onChange={(event) => {
+              updateQuery({ text: event.target.value });
+              setHistoryOpen(event.target.value.trim().length === 0);
+            }}
+            onFocus={() => setHistoryOpen(query.text.trim().length === 0)}
             placeholder="主题、文件名或完整路径"
             type="search"
             ref={searchInputRef}
             value={query.text}
           />
-        </label>
+          {historyOpen && query.text.trim().length === 0 && searchHistory.length > 0 && (
+            <div aria-label="最近搜索" className="search-history">
+              <div className="search-history-header">
+                <strong>最近搜索</strong>
+                <button onClick={() => setSearchHistory(clearSearchHistory())} type="button">全部清除</button>
+              </div>
+              <ul>
+                {searchHistory.map((entry) => (
+                  <li key={`${entry.query}-${entry.usedAt}`}>
+                    <button onClick={() => selectHistory(entry.query)} type="button">{entry.query}</button>
+                    <button
+                      aria-label={`清除搜索历史：${entry.query}`}
+                      onClick={() => setSearchHistory(removeSearchHistory(entry.query))}
+                      type="button"
+                    >清除</button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
         <div className="filter-row">
           <label>
             <span>索引位置</span>
@@ -247,9 +293,14 @@ export const SearchWorkspace = forwardRef<SearchWorkspaceHandle, SearchWorkspace
                 type="button"
               >
                 <span className="topic-card-index">{String(topic.documentCount).padStart(2, "0")} 个版本</span>
-                <strong>{topic.displayName}</strong>
+                <strong>
+                  {topic.searchMatch?.field === "topicName"
+                    ? <HighlightedText ranges={topic.searchMatch.ranges} text={topic.searchMatch.text} />
+                    : topic.displayName}
+                </strong>
                 <TopicMarker label="最新创建" document={topic.newestCreatedDocument} />
                 <TopicMarker label="最近修改" document={topic.recentlyModifiedDocument} />
+                {topic.searchMatch && topic.searchMatch.field !== "topicName" && <SearchMatchContext match={topic.searchMatch} />}
               </button>
               {selectedTopicId === topic.id && (
                 <div className="topic-detail-shell">
@@ -330,6 +381,21 @@ function TopicMarker({ label, document }: { label: string; document?: TopicSumma
         {formatDocumentTime(label === "最新创建" ? document?.createdAt : document?.modifiedAt)}
       </time>
       <small title={document?.absolutePath}>{document?.absolutePath ?? "暂无可用文件"}</small>
+    </span>
+  );
+}
+
+function SearchMatchContext({ match }: { match: SearchMatch }) {
+  const labels: Record<SearchMatch["field"], string> = {
+    topicName: "主题名",
+    fileName: "文件名",
+    normalizedName: "规范化名称",
+    absolutePath: "完整路径",
+  };
+  return (
+    <span className="topic-search-match">
+      <span>{labels[match.field]}</span>
+      <small title={match.text}><HighlightedText ranges={match.ranges} text={match.text} /></small>
     </span>
   );
 }

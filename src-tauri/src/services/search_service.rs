@@ -31,14 +31,17 @@ impl<'a> SearchService<'a> {
         )?;
         query.page = query.page.max(1);
         query.page_size = query.page_size.clamp(1, 100);
-        let (topic_ids, total) = SearchRepository::new(self.database).search_topics(&query)?;
+        let (topic_hits, total) = SearchRepository::new(self.database).search_topics(&query)?;
         let topics = TopicService::new(self.database);
-        let items = topic_ids
+        let items = topic_hits
             .into_iter()
-            .map(|topic_id| {
+            .map(|hit| {
                 topics
-                    .detail(&topic_id, query.sort_by, query.sort_direction)
-                    .map(|detail| detail.summary)
+                    .detail(&hit.topic_id, query.sort_by, query.sort_direction)
+                    .map(|detail| TopicSummary {
+                        search_match: hit.search_match,
+                        ..detail.summary
+                    })
             })
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Page {

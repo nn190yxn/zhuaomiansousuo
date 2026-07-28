@@ -359,4 +359,49 @@ describe("SearchWorkspace", () => {
     act(() => expect(ref.current?.handleEscape()).toBe(true));
     expect(searchInput).toHaveValue("");
   });
+
+  it("records successful searches and restores or clears recent queries", async () => {
+    render(<SearchWorkspace />);
+    const searchInput = screen.getByRole("searchbox", { name: "搜索资料" });
+
+    fireEvent.change(searchInput, { target: { value: "  年度   计划  " } });
+    await waitFor(() => expect(commandClient.searchTopics).toHaveBeenLastCalledWith(expect.objectContaining({ text: "年度   计划" })));
+    await waitFor(() => expect(window.localStorage.getItem("document-index.search-history")).toContain("年度 计划"));
+
+    fireEvent.change(searchInput, { target: { value: "" } });
+    fireEvent.focus(searchInput);
+    const history = screen.getByLabelText("最近搜索");
+    fireEvent.click(within(history).getByRole("button", { name: "年度 计划" }));
+    expect(searchInput).toHaveValue("年度 计划");
+
+    fireEvent.change(searchInput, { target: { value: "" } });
+    fireEvent.focus(searchInput);
+    fireEvent.click(within(screen.getByLabelText("最近搜索")).getByRole("button", { name: "全部清除" }));
+    expect(screen.queryByLabelText("最近搜索")).not.toBeInTheDocument();
+  });
+
+  it("renders backend match ranges as escaped text", async () => {
+    const unsafeText = "<img src=x onerror=alert(1)>年度计划.docx";
+    vi.mocked(commandClient.searchTopics).mockResolvedValue({
+      ok: true,
+      data: {
+        ...page,
+        items: [{
+          ...topic,
+          searchMatch: {
+            field: "fileName",
+            text: unsafeText,
+            ranges: [{ start: Array.from(unsafeText).length - 9, end: Array.from(unsafeText).length - 5 }],
+          },
+        }],
+      },
+      version: 3,
+    });
+
+    const { container } = render(<SearchWorkspace />);
+    expect(await screen.findByText("文件名")).toBeInTheDocument();
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelector("mark")).toBeInTheDocument();
+    expect(container).toHaveTextContent(unsafeText);
+  });
 });
