@@ -8,7 +8,7 @@ use crate::{
         models::{ExtensionRule, IndexSource, IndexStatus, ScanError, ScanProgress, ScanRun},
     },
     repositories::{ScanErrorRecord, ScanRepository},
-    services::{ProgressSink, ScanCoordinator, SourceService, WatchService},
+    services::{ProgressSink, ScanCoordinator, SourceService, TrayService, WatchService},
 };
 
 const SCAN_PROGRESS_EVENT: &str = "scan-progress";
@@ -60,11 +60,13 @@ pub fn start_scan(
     source_ids: Vec<String>,
     app: AppHandle,
     coordinator: State<'_, Arc<ScanCoordinator>>,
+    tray: State<'_, Arc<TrayService>>,
 ) -> CommandResult<ScanRun> {
-    result(
-        coordinator.start_scan(source_ids, progress_sink(app)),
-        coordinator.database(),
-    )
+    let operation = coordinator.start_scan(source_ids, progress_sink(app));
+    if let Ok(run) = operation.as_ref() {
+        tray.track_scan(run);
+    }
+    result(operation, coordinator.database())
 }
 
 #[tauri::command]
@@ -133,6 +135,7 @@ pub fn update_extensions(
 
 pub fn progress_sink(app: AppHandle) -> ProgressSink {
     Arc::new(move |progress| {
+        app.state::<Arc<TrayService>>().track_scan(&progress.run);
         let _ = app.emit(SCAN_PROGRESS_EVENT, progress);
     })
 }

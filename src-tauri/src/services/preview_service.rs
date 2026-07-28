@@ -155,6 +155,17 @@ impl PreviewService {
             .as_ref()
             .map(|active| active.id.clone()))
     }
+
+    pub fn shutdown(&self) -> Result<(), DomainError> {
+        let mut active = self.active_session.lock().map_err(|_| lock_error())?;
+        if let Some(current) = active.as_ref() {
+            if current.native {
+                self.windows_host.unload(&current.id)?;
+            }
+        }
+        *active = None;
+        Ok(())
+    }
 }
 
 fn inactive_session(session_id: &str) -> DomainError {
@@ -679,6 +690,17 @@ mod tests {
                 .code,
             ErrorCode::InvalidInput
         );
+    }
+
+    #[test]
+    fn shutdown_releases_the_active_preview_session() {
+        let (_directory, _database, service) = fixture("txt", b"hello preview");
+        service.create_session("document-a").unwrap();
+
+        service.shutdown().unwrap();
+
+        assert_eq!(service.active_session_id().unwrap(), None);
+        service.shutdown().unwrap();
     }
 
     #[test]

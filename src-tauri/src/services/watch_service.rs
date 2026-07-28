@@ -141,6 +141,16 @@ impl WatchService {
         }
         Ok(())
     }
+
+    pub fn shutdown(&self) -> Result<(), DomainError> {
+        self.registrations.lock().map_err(|_| lock_error())?.clear();
+        self.active_generations
+            .lock()
+            .map_err(|_| lock_error())?
+            .clear();
+        self.overflowed.lock().map_err(|_| lock_error())?.clear();
+        Ok(())
+    }
 }
 
 fn mark_source_unavailable(
@@ -437,5 +447,9 @@ mod tests {
                 .status,
             "ready"
         );
+
+        watcher.shutdown().unwrap();
+        assert!(watcher.registrations.lock().unwrap().is_empty());
+        assert!(watcher.active_generations.lock().unwrap().is_empty());
     }
 }

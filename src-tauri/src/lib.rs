@@ -34,12 +34,14 @@ fn run_desktop() -> Result<(), String> {
     let watch_service = services::WatchService::new(scan_coordinator.clone());
     let preview_service = services::PreviewService::new(database.clone());
     let recycle_service = Arc::new(services::RecycleBinService::new(database));
+    let tray_service = services::TrayService::new();
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .manage(scan_coordinator)
         .manage(watch_service)
         .manage(preview_service)
         .manage(recycle_service)
+        .manage(tray_service)
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.show();
@@ -69,17 +71,35 @@ fn run_desktop() -> Result<(), String> {
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec!["--hidden"]),
         ))
+        .on_window_event(|window, event| {
+            if window.label() != "main" {
+                return;
+            }
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let tray = window.state::<Arc<services::TrayService>>();
+                if tray.should_hide_on_close() {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .setup(|app| {
+            let coordinator = app.state::<Arc<services::ScanCoordinator>>();
+            let tray = app.state::<Arc<services::TrayService>>();
+            let _ = tray.install(app.handle(), Arc::clone(&coordinator));
             let shortcut_service = Arc::new(services::ShortcutService::new(
                 services::SystemShortcutAdapter::new(app.handle().clone()),
             ));
             shortcut_service.register(services::DEFAULT_GLOBAL_SEARCH_SHORTCUT);
             app.manage(shortcut_service);
-            let coordinator = app.state::<Arc<services::ScanCoordinator>>();
             services::SourceService::new(coordinator.database()).list_sources()?;
             let progress_sink = commands::indexing::progress_sink(app.handle().clone());
-            coordinator.resume_unfinished(progress_sink.clone())?;
-            coordinator.start_unscanned_sources(progress_sink)?;
+            for run in coordinator.resume_unfinished(progress_sink.clone())? {
+                tray.track_scan(&run);
+            }
+            if let Some(run) = coordinator.start_unscanned_sources(progress_sink)? {
+                tray.track_scan(&run);
+            }
             let watcher = app.state::<Arc<services::WatchService>>();
             watcher.sync_sources()?;
             Ok(())
@@ -119,8 +139,27 @@ fn run_desktop() -> Result<(), String> {
             commands::preview::recycle_documents,
             commands::preview::open_recycle_bin,
         ])
-        .run(context)
-        .map_err(|_| "资料索引桌面窗口启动失败。".to_owned())
+        .build(context)
+        .map_err(|_| "资料索引桌面窗口启动失败。".to_owned())?;
+    app.run(|app, event| {
+        if matches!(event, tauri::RunEvent::ExitRequested { .. }) {
+            shutdown_desktop(app);
+        }
+    });
+    Ok(())
+}
+
+#[cfg(feature = "desktop-app")]
+fn shutdown_desktop(app: &tauri::AppHandle) {
+    use std::sync::Arc;
+
+    use tauri::Manager;
+
+    let tray = app.state::<Arc<services::TrayService>>();
+    tray.request_exit();
+    let _ = app.state::<Arc<services::PreviewService>>().shutdown();
+    let _ = app.state::<Arc<services::WatchService>>().shutdown();
+    tray.shutdown(app);
 }
 
 #[cfg(all(feature = "desktop-app", target_os = "windows"))]

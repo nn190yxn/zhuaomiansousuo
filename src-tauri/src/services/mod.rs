@@ -11,6 +11,8 @@ mod search_service;
 mod shell_service;
 mod source_service;
 mod topic_service;
+#[cfg(any(feature = "desktop-app", test))]
+mod tray_service;
 mod watch_service;
 mod windows_preview_host;
 
@@ -35,5 +37,7 @@ pub use search_service::SearchService;
 pub use shell_service::{ShellAdapter, ShellService, SystemShellAdapter};
 pub use source_service::SourceService;
 pub use topic_service::TopicService;
+#[cfg(feature = "desktop-app")]
+pub use tray_service::TrayService;
 pub use watch_service::WatchService;
 pub use windows_preview_host::WindowsPreviewHost;
