@@ -152,7 +152,12 @@ body { margin: 0; min-width: 320px; min-height: 100vh; }
 .detail-error { color: #713f35; background: #f4ded8; }
 .detail-success { color: #27584d; background: #dcebe3; }
 .detail-feedback button { padding: 6px 9px; border: 1px solid currentColor; color: inherit; background: transparent; cursor: pointer; }
-.version-actions { display: flex; align-items: center; gap: 8px; margin: 22px 0 12px; }
+.batch-failure-details { margin-top: 10px; padding: 10px 13px; color: #713f35; background: #f4ded8; font-size: 11px; }
+.batch-failure-details summary { cursor: pointer; font-weight: 600; }
+.batch-failure-details ul { margin: 9px 0 0; padding: 0; list-style: none; }
+.batch-failure-details li { display: flex; justify-content: space-between; gap: 16px; padding-top: 6px; }
+.batch-failure-details code { color: inherit; font-size: 10px; }
+.version-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 22px 0 12px; }
 .version-actions span { margin-right: auto; color: #64736e; font: 700 10px Consolas, monospace; }
 .version-actions button, .version-file-actions button, .recycle-confirmation-actions button { padding: 7px 9px; border: 1px solid #9da9a3; color: #34443f; background: rgba(255,255,255,.5); font: 11px "Segoe UI Variable", "Segoe UI", sans-serif; cursor: pointer; }
 .version-actions button:last-child, .version-file-actions button:last-child, .recycle-confirmation-actions button:last-child { border-color: #9d6556; color: #743e34; }

@@ -1,19 +1,18 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs::{self, OpenOptions},
-    io::Write,
+    fs,
     path::Path,
 };
-
-use chrono::{SecondsFormat, Utc};
-use serde::{Deserialize, Serialize};
-use uuid::Uuid;
 
 use crate::{
     database::Database,
     domain::error::{DomainError, ErrorCode},
     repositories::{BackupData, BackupRepository, ScanRepository},
 };
+use chrono::{SecondsFormat, Utc};
+use serde::{Deserialize, Serialize};
+
+use super::atomic_file::atomic_write;
 
 const BACKUP_FORMAT: &str = "document-index-backup";
 const BACKUP_VERSION: u32 = 1;
@@ -138,7 +137,7 @@ impl<'a> BackupService<'a> {
         };
         let bytes = serde_json::to_vec_pretty(&envelope)
             .map_err(|_| invalid_backup("备份数据无法序列化。"))?;
-        atomic_write(Path::new(path), &bytes)?;
+        atomic_write(Path::new(path), &bytes).map_err(|_| file_error("备份文件写入失败。"))?;
         Ok(result)
     }
 
@@ -486,60 +485,6 @@ fn path_is_within(path: &Path, source: &Path) -> bool {
 
 fn directory_accessible(path: &Path) -> bool {
     path.is_dir() && fs::read_dir(path).is_ok()
-}
-
-fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), DomainError> {
-    let parent = path
-        .parent()
-        .filter(|value| !value.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let file_name = path
-        .file_name()
-        .and_then(|value| value.to_str())
-        .ok_or_else(|| invalid_field("备份路径无效。", "path"))?;
-    let temporary = parent.join(format!(".{file_name}.{}.tmp", Uuid::new_v4()));
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temporary)
-        .map_err(|_| file_error("无法创建临时备份文件。"))?;
-    let write_result = file.write_all(bytes).and_then(|()| file.sync_all());
-    if write_result.is_err() {
-        return Err(file_error("备份文件写入失败。"));
-    }
-    replace_file(&temporary, path).map_err(|_| file_error("备份文件无法最终确定。"))
-}
-
-#[cfg(not(target_os = "windows"))]
-fn replace_file(source: &Path, target: &Path) -> std::io::Result<()> {
-    fs::rename(source, target)
-}
-
-#[cfg(target_os = "windows")]
-fn replace_file(source: &Path, target: &Path) -> std::io::Result<()> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows::core::PCWSTR;
-    use windows::Win32::Storage::FileSystem::{
-        MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
-    };
-    let source = source
-        .as_os_str()
-        .encode_wide()
-        .chain(Some(0))
-        .collect::<Vec<_>>();
-    let target = target
-        .as_os_str()
-        .encode_wide()
-        .chain(Some(0))
-        .collect::<Vec<_>>();
-    unsafe {
-        MoveFileExW(
-            PCWSTR(source.as_ptr()),
-            PCWSTR(target.as_ptr()),
-            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-        )
-    }
-    .map_err(std::io::Error::other)
 }
 
 fn invalid_backup(message: &str) -> DomainError {

@@ -59,10 +59,15 @@ impl<'a, A: ShellAdapter> ShellService<'a, A> {
     }
 
     pub fn reveal_document(&self, document_id: &str) -> Result<(), DomainError> {
+        self.reveal_document_path(document_id).map(drop)
+    }
+
+    pub(crate) fn reveal_document_path(&self, document_id: &str) -> Result<PathBuf, DomainError> {
         let path = self.validated_document_path(document_id)?;
         self.adapter
             .reveal_document(&path)
-            .map_err(|_| shell_error(document_id))
+            .map_err(|_| shell_error(document_id))?;
+        Ok(path)
     }
 
     pub(crate) fn validated_document_path(

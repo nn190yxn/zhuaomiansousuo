@@ -1,4 +1,6 @@
+mod atomic_file;
 mod backup_service;
+mod batch_file_service;
 mod desktop_integration;
 mod grouping_service;
 mod name_normalizer;
@@ -15,6 +17,7 @@ mod windows_preview_host;
 pub use backup_service::{
     BackupExportResult, BackupPreferences, BackupRestoreResult, BackupService, ScanSchedule,
 };
+pub use batch_file_service::BatchFileService;
 pub use desktop_integration::{
     AutostartAdapter, NotificationAdapter, ShortcutAdapter, ShortcutRegistrationState,
     ShortcutRegistrationStatus, ShortcutService, DEFAULT_GLOBAL_SEARCH_SHORTCUT,

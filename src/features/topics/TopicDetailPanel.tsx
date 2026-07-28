@@ -1,8 +1,11 @@
+import { save } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState } from "react";
 
-import type { DocumentSummary, SortField, TopicDetail } from "../../domain/models";
+import type { BatchOperationFailure, DocumentSummary, SortField, TopicDetail } from "../../domain/models";
 import { commandClient, RECYCLE_CONFIRMATION_TOKEN } from "../../lib/commandClient";
 import { readPreferences, updatePreferences } from "../settings/productivityPreference";
+
+const CSV_FILTER = [{ name: "文档元数据", extensions: ["csv"] }];
 
 interface TopicDetailPanelProps {
   dismissConfirmationRevision?: number;
@@ -18,10 +21,12 @@ export function TopicDetailPanel({ dismissConfirmationRevision = 0, onConfirmati
   const [detail, setDetail] = useState<TopicDetail>();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [confirmationIds, setConfirmationIds] = useState<string[]>([]);
+  const [confirmationKind, setConfirmationKind] = useState<"recycle" | "reveal">("recycle");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
+  const [batchFailures, setBatchFailures] = useState<BatchOperationFailure[]>([]);
   const [reloadToken, setReloadToken] = useState(0);
 
   const sortDirection = sortBy === "fileName" ? "asc" : "desc";
@@ -31,6 +36,7 @@ export function TopicDetailPanel({ dismissConfirmationRevision = 0, onConfirmati
     setConfirmationIds([]);
     onConfirmationChange?.(false);
     setNotice(undefined);
+    setBatchFailures([]);
   }, [topicId]);
 
   useEffect(() => {
@@ -45,10 +51,11 @@ export function TopicDetailPanel({ dismissConfirmationRevision = 0, onConfirmati
       if (!active) return;
       if (result.ok) {
         setDetail(result.data);
+        const documentIds = new Set(result.data.documents.map((document) => document.id));
         const availableIds = new Set(result.data.documents
           .filter((document) => document.availability === "available")
           .map((document) => document.id));
-        setSelectedIds((current) => current.filter((id) => availableIds.has(id)));
+        setSelectedIds((current) => current.filter((id) => documentIds.has(id)));
         if (previewDocumentId && !availableIds.has(previewDocumentId)) onPreviewDocument?.(undefined);
       } else {
         setDetail(undefined);
@@ -103,6 +110,90 @@ export function TopicDetailPanel({ dismissConfirmationRevision = 0, onConfirmati
     setBusy(false);
   }
 
+  function describeBatchResult(action: string, successCount: number, failureCount: number) {
+    return failureCount > 0
+      ? `${action}完成：成功 ${successCount} 个，失败 ${failureCount} 个。`
+      : `${action}完成：共 ${successCount} 个文件。`;
+  }
+
+  async function copySelectedPaths(documentIds: string[]) {
+    if (documentIds.length === 0) return;
+    setBusy(true);
+    setError(undefined);
+    setNotice(undefined);
+    setBatchFailures([]);
+    const result = await commandClient.batchCopyPaths(documentIds);
+    if (!result.ok) {
+      setError("无法读取所选文件的路径。");
+    } else if (result.data.successes.length === 0) {
+      setBatchFailures(result.data.failures);
+      setError(describeBatchResult("复制路径", 0, result.data.failures.length));
+    } else {
+      setBatchFailures(result.data.failures);
+      try {
+        await navigator.clipboard.writeText(result.data.successes.map((item) => item.path).join("\r\n"));
+        setNotice(describeBatchResult("复制路径", result.data.successes.length, result.data.failures.length));
+      } catch {
+        setError("路径已通过安全校验，但无法写入系统剪贴板。");
+      }
+    }
+    setBusy(false);
+  }
+
+  async function revealSelectedDocuments(documentIds: string[]) {
+    if (documentIds.length === 0) return;
+    setBusy(true);
+    setError(undefined);
+    setNotice(undefined);
+    setBatchFailures([]);
+    const result = await commandClient.batchRevealDocuments(documentIds);
+    if (result.ok) {
+      setBatchFailures(result.data.failures);
+      const message = describeBatchResult("批量定位", result.data.successes.length, result.data.failures.length);
+      if (result.data.successes.length > 0) setNotice(message);
+      else setError(message);
+    } else {
+      setError("无法在资源管理器中定位所选文件。");
+    }
+    setConfirmationIds([]);
+    onConfirmationChange?.(false);
+    setBusy(false);
+  }
+
+  function requestBatchReveal(documentIds: string[]) {
+    if (documentIds.length > 10) {
+      setConfirmationKind("reveal");
+      setConfirmationIds(documentIds);
+      onConfirmationChange?.(true);
+      return;
+    }
+    void revealSelectedDocuments(documentIds);
+  }
+
+  async function exportSelectedMetadata() {
+    if (selectedIds.length === 0) return;
+    setError(undefined);
+    setNotice(undefined);
+    setBatchFailures([]);
+    let targetPath: string | null;
+    try {
+      targetPath = await save({
+        title: "导出文档元数据",
+        defaultPath: `${detail?.displayName ?? "文档"}-元数据.csv`,
+        filters: CSV_FILTER,
+      });
+    } catch {
+      setError("无法打开系统保存窗口。");
+      return;
+    }
+    if (!targetPath) return;
+    setBusy(true);
+    const result = await commandClient.exportDocumentMetadata(selectedIds, targetPath);
+    if (result.ok) setNotice(`已导出 ${result.data.exportedCount} 条文档元数据。`);
+    else setError("文档元数据导出失败。");
+    setBusy(false);
+  }
+
   if (loading && !detail) {
     return <DetailState title="正在读取全部版本" description="文件正文不会在这个过程中加载。" />;
   }
@@ -114,6 +205,7 @@ export function TopicDetailPanel({ dismissConfirmationRevision = 0, onConfirmati
   if (!detail) return null;
 
   const availableDocuments = detail.documents.filter((document) => document.availability === "available");
+  const selectedAvailableIds = selectedIds.filter((id) => availableDocuments.some((document) => document.id === id));
   const confirmationDocuments = detail.documents.filter((document) => confirmationIds.includes(document.id));
 
   return (
@@ -140,20 +232,36 @@ export function TopicDetailPanel({ dismissConfirmationRevision = 0, onConfirmati
       {notice && (
         <div className="detail-feedback detail-success" role="status">
           <span>{notice}</span>
-          <button disabled={busy} onClick={() => void commandClient.openRecycleBin()} type="button">打开回收站</button>
+          {notice.includes("回收站") && <button disabled={busy} onClick={() => void commandClient.openRecycleBin()} type="button">打开回收站</button>}
         </div>
+      )}
+      {batchFailures.length > 0 && (
+        <details className="batch-failure-details">
+          <summary>查看 {batchFailures.length} 项错误</summary>
+          <ul>
+            {batchFailures.map((failure) => (
+              <li key={failure.documentId}>
+                <span>{detail.documents.find((document) => document.id === failure.documentId)?.fileName ?? failure.documentId}</span>
+                <code>{failure.errorCode}</code>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
 
       <div className="version-actions" aria-label="版本批量操作" role="toolbar">
-        <span>已选择 {selectedIds.length} / {availableDocuments.length}</span>
+        <span>已选择 {selectedIds.length} / {detail.documents.length}</span>
         <button
-          disabled={availableDocuments.length === 0}
-          onClick={() => setSelectedIds(selectedIds.length === availableDocuments.length ? [] : availableDocuments.map((document) => document.id))}
+          disabled={detail.documents.length === 0 || busy}
+          onClick={() => setSelectedIds(selectedIds.length === detail.documents.length ? [] : detail.documents.map((document) => document.id))}
           type="button"
         >
-          {selectedIds.length === availableDocuments.length && availableDocuments.length > 0 ? "取消全选" : "选择全部可用版本"}
+          {selectedIds.length === detail.documents.length && detail.documents.length > 0 ? "取消全选" : "选择全部版本"}
         </button>
-        <button disabled={selectedIds.length === 0 || busy} onClick={() => { setConfirmationIds(selectedIds); onConfirmationChange?.(true); }} type="button">移入回收站</button>
+        <button disabled={selectedAvailableIds.length === 0 || busy} onClick={() => void copySelectedPaths(selectedAvailableIds)} type="button">复制路径</button>
+        <button disabled={selectedAvailableIds.length === 0 || busy} onClick={() => requestBatchReveal(selectedAvailableIds)} type="button">批量定位</button>
+        <button disabled={selectedIds.length === 0 || busy} onClick={() => void exportSelectedMetadata()} type="button">导出 CSV</button>
+        <button disabled={selectedAvailableIds.length === 0 || busy} onClick={() => { setConfirmationKind("recycle"); setConfirmationIds(selectedAvailableIds); onConfirmationChange?.(true); }} type="button">移入回收站</button>
       </div>
 
       <div className="version-list" aria-label="主题版本列表">
@@ -167,7 +275,7 @@ export function TopicDetailPanel({ dismissConfirmationRevision = 0, onConfirmati
             key={document.id}
             onAction={runDocumentAction}
             onPreview={() => onPreviewDocument?.(document)}
-            onRecycle={() => { setConfirmationIds([document.id]); onConfirmationChange?.(true); }}
+            onRecycle={() => { setConfirmationKind("recycle"); setConfirmationIds([document.id]); onConfirmationChange?.(true); }}
             onToggle={() => toggleDocument(document.id)}
             previewing={previewDocumentId === document.id}
           />
@@ -175,11 +283,13 @@ export function TopicDetailPanel({ dismissConfirmationRevision = 0, onConfirmati
       </div>
 
       {confirmationDocuments.length > 0 && (
-        <div aria-label="确认移入回收站" aria-modal="true" className="recycle-backdrop" role="dialog">
+        <div aria-label={confirmationKind === "recycle" ? "确认移入回收站" : "确认批量定位"} aria-modal="true" className="recycle-backdrop" role="dialog">
           <section className="recycle-confirmation">
-            <p className="eyebrow">WINDOWS 回收站</p>
-            <h4>确认移入回收站</h4>
-            <p>{confirmationDocuments.length} 个文件将从“{detail.displayName}”主题移入 Windows 回收站，可在系统回收站中恢复。</p>
+            <p className="eyebrow">{confirmationKind === "recycle" ? "WINDOWS 回收站" : "WINDOWS 资源管理器"}</p>
+            <h4>{confirmationKind === "recycle" ? "确认移入回收站" : "确认批量定位"}</h4>
+            <p>{confirmationKind === "recycle"
+              ? `${confirmationDocuments.length} 个文件将从“${detail.displayName}”主题移入 Windows 回收站，可在系统回收站中恢复。`
+              : `即将在资源管理器中依次定位 ${confirmationDocuments.length} 个文件，可能打开多个窗口。`}</p>
             <ul>
               {confirmationDocuments.map((document) => (
                 <li key={document.id}><strong>{document.fileName}</strong><span>{document.absolutePath}</span></li>
@@ -187,7 +297,9 @@ export function TopicDetailPanel({ dismissConfirmationRevision = 0, onConfirmati
             </ul>
             <div className="recycle-confirmation-actions">
               <button disabled={busy} onClick={() => { setConfirmationIds([]); onConfirmationChange?.(false); }} type="button">取消</button>
-              <button disabled={busy} onClick={() => void confirmRecycle()} type="button">确认移入 Windows 回收站</button>
+              <button disabled={busy} onClick={() => confirmationKind === "recycle" ? void confirmRecycle() : void revealSelectedDocuments(confirmationIds)} type="button">
+                {confirmationKind === "recycle" ? "确认移入 Windows 回收站" : "确认批量定位"}
+              </button>
             </div>
           </section>
         </div>
@@ -217,7 +329,7 @@ function VersionRow(props: VersionRowProps) {
         <input
           aria-label={`选择 ${props.document.fileName}`}
           checked={props.isSelected}
-          disabled={!available || props.busy}
+          disabled={props.busy}
           onChange={props.onToggle}
           type="checkbox"
         />

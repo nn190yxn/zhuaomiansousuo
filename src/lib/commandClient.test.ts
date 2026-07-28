@@ -134,6 +134,9 @@ describe("commandClient", () => {
     await commandClient.getTopicDetail("topic-1", "createdAt", "asc");
     await commandClient.openDocument("document-1");
     await commandClient.revealDocument("document-1");
+    await commandClient.batchCopyPaths(["document-1", "document-2"]);
+    await commandClient.batchRevealDocuments(["document-1", "document-2"]);
+    await commandClient.exportDocumentMetadata(["document-1"], "C:\\Exports\\metadata.csv");
 
     expect(invoke).toHaveBeenNthCalledWith(1, "search_topics", { query });
     expect(invoke).toHaveBeenNthCalledWith(2, "get_topic_detail", {
@@ -146,6 +149,16 @@ describe("commandClient", () => {
     });
     expect(invoke).toHaveBeenNthCalledWith(4, "reveal_document", {
       documentId: "document-1",
+    });
+    expect(invoke).toHaveBeenNthCalledWith(5, "batch_copy_paths", {
+      documentIds: ["document-1", "document-2"],
+    });
+    expect(invoke).toHaveBeenNthCalledWith(6, "batch_reveal_documents", {
+      documentIds: ["document-1", "document-2"],
+    });
+    expect(invoke).toHaveBeenNthCalledWith(7, "export_document_metadata", {
+      documentIds: ["document-1"],
+      targetPath: "C:\\Exports\\metadata.csv",
     });
   });
 

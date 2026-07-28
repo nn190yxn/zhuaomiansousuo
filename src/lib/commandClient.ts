@@ -69,6 +69,10 @@ export const commandClient = {
   ) => invokeCommand("get_topic_detail", { topicId, sortBy, sortDirection }),
   openDocument: (documentId: string) => invokeCommand("open_document", { documentId }),
   revealDocument: (documentId: string) => invokeCommand("reveal_document", { documentId }),
+  batchCopyPaths: (documentIds: string[]) => invokeCommand("batch_copy_paths", { documentIds }),
+  batchRevealDocuments: (documentIds: string[]) => invokeCommand("batch_reveal_documents", { documentIds }),
+  exportDocumentMetadata: (documentIds: string[], targetPath: string) =>
+    invokeCommand("export_document_metadata", { documentIds, targetPath }),
   createPreviewSession: (
     documentId: string,
     viewport: CommandContract["create_preview_session"]["args"]["viewport"],

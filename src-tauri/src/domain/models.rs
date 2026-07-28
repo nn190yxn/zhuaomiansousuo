@@ -10,6 +10,34 @@ pub type PreviewSessionId = String;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct BatchOperationSuccess {
+    pub document_id: DocumentId,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchOperationFailure {
+    pub document_id: DocumentId,
+    pub error_code: crate::domain::error::ErrorCode,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchOperationResult {
+    pub successes: Vec<BatchOperationSuccess>,
+    pub failures: Vec<BatchOperationFailure>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportResult {
+    pub exported_count: usize,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RecycleResult {
     pub recycled_document_ids: Vec<DocumentId>,
     pub affected_topic_ids: Vec<TopicId>,

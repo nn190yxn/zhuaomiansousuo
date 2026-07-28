@@ -1,6 +1,8 @@
 import type {
+  BatchOperationResult,
   DocumentId,
   ExtensionRule,
+  ExportResult,
   GroupingSuggestion,
   IndexStatus,
   IndexSource,
@@ -80,6 +82,9 @@ export interface CommandContract {
   get_topic_detail: { args: { topicId: TopicId; sortBy: SearchQuery["sortBy"]; sortDirection: SearchQuery["sortDirection"] }; output: TopicDetail };
   open_document: { args: { documentId: DocumentId }; output: null };
   reveal_document: { args: { documentId: DocumentId }; output: null };
+  batch_copy_paths: { args: { documentIds: DocumentId[] }; output: BatchOperationResult };
+  batch_reveal_documents: { args: { documentIds: DocumentId[] }; output: BatchOperationResult };
+  export_document_metadata: { args: { documentIds: DocumentId[]; targetPath: string }; output: ExportResult };
   create_preview_session: { args: { documentId: DocumentId; viewport: PreviewViewport }; output: PreviewSession };
   resize_preview_session: { args: { sessionId: string; viewport: PreviewViewport }; output: null };
   close_preview_session: { args: { sessionId: string }; output: null };

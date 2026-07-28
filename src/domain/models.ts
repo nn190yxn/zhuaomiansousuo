@@ -6,6 +6,26 @@ export type SuggestionId = string;
 export type ExtensionRuleId = string;
 export type PreviewSessionId = string;
 
+export interface BatchOperationSuccess {
+  documentId: DocumentId;
+  path: string;
+}
+
+export interface BatchOperationFailure {
+  documentId: DocumentId;
+  errorCode: string;
+}
+
+export interface BatchOperationResult {
+  successes: BatchOperationSuccess[];
+  failures: BatchOperationFailure[];
+}
+
+export interface ExportResult {
+  exportedCount: number;
+  path: string;
+}
+
 export interface RecycleResult {
   recycledDocumentIds: DocumentId[];
   affectedTopicIds: TopicId[];

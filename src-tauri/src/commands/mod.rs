@@ -1,6 +1,8 @@
 #[cfg(feature = "desktop-app")]
 pub mod backup;
 #[cfg(feature = "desktop-app")]
+pub mod batch;
+#[cfg(feature = "desktop-app")]
 pub mod desktop;
 pub mod health;
 #[cfg(feature = "desktop-app")]

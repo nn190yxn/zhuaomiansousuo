@@ -1,9 +1,12 @@
+import { save } from "@tauri-apps/plugin-dialog";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { TopicDetail } from "../../domain/models";
 import { commandClient, RECYCLE_CONFIRMATION_TOKEN } from "../../lib/commandClient";
 import { TopicDetailPanel } from "./TopicDetailPanel";
+
+vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
 
 vi.mock("../../lib/commandClient", async (importOriginal) => {
   const original = await importOriginal<typeof import("../../lib/commandClient")>();
@@ -13,6 +16,9 @@ vi.mock("../../lib/commandClient", async (importOriginal) => {
       getTopicDetail: vi.fn(),
       openDocument: vi.fn(),
       revealDocument: vi.fn(),
+      batchCopyPaths: vi.fn(),
+      batchRevealDocuments: vi.fn(),
+      exportDocumentMetadata: vi.fn(),
       recycleDocuments: vi.fn(),
       openRecycleBin: vi.fn(),
     },
@@ -82,12 +88,32 @@ describe("TopicDetailPanel", () => {
     vi.mocked(commandClient.getTopicDetail).mockReset().mockResolvedValue({ ok: true, data: detail, version: 3 });
     vi.mocked(commandClient.openDocument).mockReset().mockResolvedValue(success);
     vi.mocked(commandClient.revealDocument).mockReset().mockResolvedValue(success);
+    vi.mocked(commandClient.batchCopyPaths).mockReset().mockResolvedValue({
+      ok: true,
+      data: { successes: [], failures: [] },
+      version: 3,
+    });
+    vi.mocked(commandClient.batchRevealDocuments).mockReset().mockResolvedValue({
+      ok: true,
+      data: { successes: [], failures: [] },
+      version: 3,
+    });
+    vi.mocked(commandClient.exportDocumentMetadata).mockReset().mockResolvedValue({
+      ok: true,
+      data: { exportedCount: 1, path: "C:\\Exports\\metadata.csv" },
+      version: 3,
+    });
     vi.mocked(commandClient.recycleDocuments).mockReset().mockResolvedValue({
       ok: true,
       data: { recycledDocumentIds: ["document-new", "document-modified"], affectedTopicIds: ["topic-1"] },
       version: 3,
     });
     vi.mocked(commandClient.openRecycleBin).mockReset().mockResolvedValue(success);
+    vi.mocked(save).mockReset().mockResolvedValue(null);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: vi.fn().mockResolvedValue(undefined) },
+    });
   });
 
   it("restores the time dimension and renders every version with dual-time markers", async () => {
@@ -100,7 +126,7 @@ describe("TopicDetailPanel", () => {
     expect(screen.getAllByText("最新创建")).toHaveLength(1);
     expect(screen.getAllByText("最近修改")).toHaveLength(1);
     expect(screen.getByText("文件缺失")).toBeInTheDocument();
-    expect(screen.getByLabelText("选择 年度商业计划-v2.docx")).toBeDisabled();
+    expect(screen.getByLabelText("选择 年度商业计划-v2.docx")).toBeEnabled();
 
     fireEvent.change(screen.getByRole("combobox", { name: "版本排序" }), { target: { value: "fileName" } });
     await waitFor(() => expect(commandClient.getTopicDetail).toHaveBeenLastCalledWith("topic-1", "fileName", "asc"));
@@ -129,7 +155,7 @@ describe("TopicDetailPanel", () => {
     fireEvent.click(screen.getByLabelText("选择 年度商业计划-v3.docx"));
     fireEvent.click(screen.getByLabelText("选择 年度商业计划-v4.docx"));
     const toolbar = screen.getByRole("toolbar", { name: "版本批量操作" });
-    expect(within(toolbar).getByText("已选择 2 / 2")).toBeInTheDocument();
+    expect(within(toolbar).getByText("已选择 2 / 3")).toBeInTheDocument();
     fireEvent.click(within(toolbar).getByRole("button", { name: "移入回收站" }));
 
     const dialog = screen.getByRole("dialog", { name: "确认移入回收站" });
@@ -167,7 +193,7 @@ describe("TopicDetailPanel", () => {
 
     fireEvent.click(within(newRow!).getByRole("button", { name: "预览" }));
     expect(onPreviewDocument).toHaveBeenCalledWith(detail.newestCreatedDocument);
-    expect(screen.getByRole("toolbar", { name: "版本批量操作" })).toHaveTextContent("已选择 0 / 2");
+    expect(screen.getByRole("toolbar", { name: "版本批量操作" })).toHaveTextContent("已选择 0 / 3");
   });
 
   it("keeps the confirmation visible and reports a recycle failure", async () => {
@@ -185,5 +211,84 @@ describe("TopicDetailPanel", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("当前索引保持原状");
     expect(screen.getByRole("dialog", { name: "确认移入回收站" })).toBeInTheDocument();
+  });
+
+  it("copies validated paths and reports isolated failures", async () => {
+    vi.mocked(commandClient.batchCopyPaths).mockResolvedValueOnce({
+      ok: true,
+      data: {
+        successes: [{ documentId: "document-modified", path: "D:\\归档\\年度商业计划-v3.docx" }],
+        failures: [{ documentId: "document-new", errorCode: "FILE_SYSTEM_ERROR" }],
+      },
+      version: 3,
+    });
+    render(<TopicDetailPanel onTopicUpdated={vi.fn()} topicId="topic-1" />);
+    await screen.findByRole("heading", { name: "年度商业计划" });
+
+    fireEvent.click(screen.getByLabelText("选择 年度商业计划-v3.docx"));
+    fireEvent.click(screen.getByLabelText("选择 年度商业计划-v4.docx"));
+    fireEvent.click(screen.getByRole("button", { name: "复制路径" }));
+
+    await waitFor(() => expect(commandClient.batchCopyPaths).toHaveBeenCalledWith([
+      "document-modified",
+      "document-new",
+    ]));
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith("D:\\归档\\年度商业计划-v3.docx");
+    expect(await screen.findByRole("status")).toHaveTextContent("成功 1 个，失败 1 个");
+    fireEvent.click(screen.getByText("查看 1 项错误"));
+    expect(screen.getByText("FILE_SYSTEM_ERROR")).toBeInTheDocument();
+  });
+
+  it("exports unavailable document metadata through the system save dialog", async () => {
+    vi.mocked(save).mockResolvedValueOnce("C:\\Exports\\metadata.csv");
+    render(<TopicDetailPanel onTopicUpdated={vi.fn()} topicId="topic-1" />);
+    await screen.findByRole("heading", { name: "年度商业计划" });
+
+    fireEvent.click(screen.getByLabelText("选择 年度商业计划-v2.docx"));
+    fireEvent.click(screen.getByRole("button", { name: "导出 CSV" }));
+
+    await waitFor(() => expect(commandClient.exportDocumentMetadata).toHaveBeenCalledWith(
+      ["document-missing"],
+      "C:\\Exports\\metadata.csv",
+    ));
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({
+      defaultPath: "年度商业计划-元数据.csv",
+      title: "导出文档元数据",
+    }));
+  });
+
+  it("requires confirmation before revealing more than ten files", async () => {
+    const documents = Array.from({ length: 11 }, (_, index) => ({
+      ...detail.newestCreatedDocument!,
+      id: `document-${index}`,
+      fileName: `年度商业计划-${index}.docx`,
+      absolutePath: `C:\\资料\\年度商业计划-${index}.docx`,
+    }));
+    vi.mocked(commandClient.getTopicDetail).mockResolvedValueOnce({
+      ok: true,
+      data: { ...detail, documentCount: documents.length, documents },
+      version: 3,
+    });
+    vi.mocked(commandClient.batchRevealDocuments).mockResolvedValueOnce({
+      ok: true,
+      data: {
+        successes: documents.map((document) => ({ documentId: document.id, path: document.absolutePath })),
+        failures: [],
+      },
+      version: 3,
+    });
+    render(<TopicDetailPanel onTopicUpdated={vi.fn()} topicId="topic-1" />);
+    await screen.findByRole("heading", { name: "年度商业计划" });
+
+    fireEvent.click(screen.getByRole("button", { name: "选择全部版本" }));
+    fireEvent.click(screen.getByRole("button", { name: "批量定位" }));
+
+    expect(commandClient.batchRevealDocuments).not.toHaveBeenCalled();
+    const dialog = screen.getByRole("dialog", { name: "确认批量定位" });
+    expect(within(dialog).getByText(/可能打开多个窗口/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "确认批量定位" }));
+    await waitFor(() => expect(commandClient.batchRevealDocuments).toHaveBeenCalledWith(
+      documents.map((document) => document.id),
+    ));
   });
 });

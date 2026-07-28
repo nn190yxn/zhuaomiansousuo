@@ -85,6 +85,9 @@ fn run_desktop() -> Result<(), String> {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::batch::batch_copy_paths,
+            commands::batch::batch_reveal_documents,
+            commands::batch::export_document_metadata,
             commands::backup::export_index_backup,
             commands::backup::restore_index_backup,
             commands::desktop::get_shortcut_state,
