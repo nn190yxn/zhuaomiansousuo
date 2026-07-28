@@ -268,7 +268,7 @@ impl<'a> ScanRepository<'a> {
 fn serialization_error() -> crate::domain::error::DomainError {
     crate::domain::error::DomainError {
         code: crate::domain::error::ErrorCode::DatabaseError,
-        message: "The local metadata database contains invalid structured data.".into(),
+        message: "本地元数据数据库包含无效的结构化数据。".into(),
         field: None,
     }
 }

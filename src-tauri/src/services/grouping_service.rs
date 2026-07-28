@@ -124,16 +124,12 @@ impl<'a> GroupingService<'a> {
         let repository = GroupingRepository::new(self.database);
         let record = repository
             .get_suggestion(suggestion_id)?
-            .ok_or_else(|| invalid_suggestion("The grouping suggestion does not exist."))?;
+            .ok_or_else(|| invalid_suggestion("该归组建议不存在。"))?;
         if record.status != "pending" {
-            return Err(invalid_suggestion(
-                "The grouping suggestion has already been resolved.",
-            ));
+            return Err(invalid_suggestion("该归组建议已处理。"));
         }
         if !repository.dismiss_pending_suggestion(suggestion_id, &now_timestamp())? {
-            return Err(invalid_suggestion(
-                "The grouping suggestion has already been resolved.",
-            ));
+            return Err(invalid_suggestion("该归组建议已处理。"));
         }
         grouping_suggestion(crate::repositories::GroupingSuggestionRecord {
             status: "dismissed".into(),
@@ -179,7 +175,7 @@ fn invalid_suggestion(message: &str) -> DomainError {
 fn invalid_grouping_data() -> DomainError {
     DomainError {
         code: crate::domain::error::ErrorCode::DatabaseError,
-        message: "The local metadata database contains invalid grouping data.".into(),
+        message: "本地元数据数据库包含无效的归组数据。".into(),
         field: None,
     }
 }
@@ -234,7 +230,7 @@ fn score_documents(
         evidence.push(evidence_item(
             GroupingEvidenceKind::NormalizedName,
             0.82,
-            "Normalized document names are identical.",
+            "规范化名称完全相同。",
         ));
         0.82 + version_score * 0.05 + file_type_score * 0.05 + path_score * 0.08
     } else {
@@ -243,35 +239,35 @@ fn score_documents(
             GroupingEvidenceKind::Keywords,
             keyword_score,
             0.42,
-            "Document name keywords overlap.",
+            "文档名称关键词重叠。",
         );
         push_scaled_evidence(
             &mut evidence,
             GroupingEvidenceKind::EditSimilarity,
             edit_score,
             0.38,
-            "Normalized document names have edit similarity.",
+            "规范化名称编辑距离相近。",
         );
         push_scaled_evidence(
             &mut evidence,
             GroupingEvidenceKind::Version,
             version_score,
             0.08,
-            "Both documents contain recognized version markers.",
+            "两份文档均包含可识别版本标记。",
         );
         push_scaled_evidence(
             &mut evidence,
             GroupingEvidenceKind::FileType,
             file_type_score,
             0.06,
-            "Document extensions belong to the same family.",
+            "文档扩展名属于同一文件族。",
         );
         push_scaled_evidence(
             &mut evidence,
             GroupingEvidenceKind::Path,
             path_score,
             0.06,
-            "Parent paths contain common topic words.",
+            "父目录路径包含共同主题词。",
         );
         keyword_score * 0.42
             + edit_score * 0.38

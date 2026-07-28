@@ -194,7 +194,7 @@ fn map_suggestion_record(row: SuggestionRow) -> Result<GroupingSuggestionRecord,
 fn structured_data_error() -> DomainError {
     DomainError {
         code: crate::domain::error::ErrorCode::DatabaseError,
-        message: "The local metadata database contains invalid grouping evidence.".into(),
+        message: "本地元数据数据库包含无效的分组证据。".into(),
         field: None,
     }
 }

@@ -54,7 +54,7 @@ fn validate_range(from: Option<&str>, to: Option<&str>, field: &str) -> Result<(
     if matches!((from, to), (Some(from), Some(to)) if from > to) {
         Err(DomainError {
             code: ErrorCode::InvalidInput,
-            message: "The start of a time range must be before its end.".into(),
+            message: "时间范围的起始时间必须早于结束时间。".into(),
             field: Some(field.into()),
         })
     } else {

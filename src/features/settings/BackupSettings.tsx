@@ -1,13 +1,11 @@
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { useState } from "react";
 
-import type { BackupPreferences } from "../../domain/commands";
 import { commandClient } from "../../lib/commandClient";
 import { AppearanceSettings } from "./AppearanceSettings";
+import { readPreferences, writePreferences } from "./productivityPreference";
 import type { AppTheme } from "./themePreference";
 
-const TIME_DIMENSION_KEY = "document-index.default-time-dimension";
-const WORKSPACE_SPLIT_KEY = "document-index.workspace-split";
 const JSON_FILTER = [{ name: "资料索引备份", extensions: ["json"] }];
 
 interface BackupSettingsProps {
@@ -37,7 +35,7 @@ export function BackupSettings({ onRestored, onThemeChange, theme }: BackupSetti
     if (!path) return;
     setBusy("export");
     setFeedback(undefined);
-    const result = await commandClient.exportIndexBackup(path, readPreferences(theme));
+    const result = await commandClient.exportIndexBackup(path, { ...readPreferences(), theme });
     setFeedback(result.ok
       ? { type: "success", message: `备份已导出，包含 ${result.data.documentCount} 条文档元数据。` }
       : { type: "error", message: result.error.message });
@@ -68,8 +66,7 @@ export function BackupSettings({ onRestored, onThemeChange, theme }: BackupSetti
     try {
       const result = await commandClient.restoreIndexBackup(restorePath);
       if (result.ok) {
-        safeStorageSet(TIME_DIMENSION_KEY, result.data.preferences.defaultTimeDimension);
-        safeStorageSet(WORKSPACE_SPLIT_KEY, String(result.data.preferences.workspaceSplit));
+        writePreferences(result.data.preferences);
         onThemeChange(result.data.preferences.theme);
         setFeedback({ type: "success", message: `索引已恢复，已重新校验 ${result.data.sourceCount} 个索引位置。` });
         setRestorePath(undefined);
@@ -86,7 +83,7 @@ export function BackupSettings({ onRestored, onThemeChange, theme }: BackupSetti
     <div className="backup-settings">
       <header className="backup-settings-header">
         <div>
-          <p className="eyebrow">DOCUMENT LEDGER / 05</p>
+          <p className="eyebrow">资料台账 / 05</p>
           <h2 id="workspace-title">调整资料索引偏好</h2>
           <p>备份保存索引源、主题关系、文档元数据、人工归组规则、扩展名规则和界面偏好。</p>
         </div>
@@ -97,7 +94,7 @@ export function BackupSettings({ onRestored, onThemeChange, theme }: BackupSetti
       <section className="backup-section" aria-labelledby="backup-title">
         <div className="backup-section-heading">
           <div>
-            <p className="eyebrow">LOCAL DATA</p>
+            <p className="eyebrow">本地数据</p>
             <h3 id="backup-title">索引配置备份与恢复</h3>
           </div>
           <span>VERSION 1</span>
@@ -127,32 +124,4 @@ export function BackupSettings({ onRestored, onThemeChange, theme }: BackupSetti
       </section>
     </div>
   );
-}
-
-function readPreferences(theme: AppTheme): BackupPreferences {
-  const defaultTimeDimension = safeStorageGet(TIME_DIMENSION_KEY) === "createdAt"
-    ? "createdAt"
-    : "modifiedAt";
-  const split = Number(safeStorageGet(WORKSPACE_SPLIT_KEY));
-  return {
-    defaultTimeDimension,
-    theme,
-    workspaceSplit: Number.isFinite(split) && split >= 32 && split <= 68 ? split : 42,
-  };
-}
-
-function safeStorageGet(key: string) {
-  try {
-    return window.localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-function safeStorageSet(key: string, value: string) {
-  try {
-    window.localStorage.setItem(key, value);
-  } catch {
-    // Restored index data remains valid when optional UI preferences cannot be saved.
-  }
 }

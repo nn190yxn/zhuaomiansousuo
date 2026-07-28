@@ -115,6 +115,7 @@ fn preferences() -> BackupPreferences {
         default_time_dimension: "createdAt".into(),
         theme: "minimal".into(),
         workspace_split: 57.0,
+        ..BackupPreferences::default()
     }
 }
 
@@ -275,7 +276,7 @@ fn invalid_json_unsupported_versions_and_inconsistent_references_are_rejected() 
 }
 
 #[test]
-fn historical_backups_without_a_theme_restore_to_parchment() {
+fn historical_backups_restore_missing_preferences_to_safe_defaults() {
     let directory = tempfile::tempdir().unwrap();
     let database = open_database(&directory, "index.sqlite3");
     let path = directory.path().join("historical.json");
@@ -291,6 +292,36 @@ fn historical_backups_without_a_theme_restore_to_parchment() {
         .unwrap();
 
     assert_eq!(restored.preferences.theme, "parchment");
+    assert_eq!(restored.preferences.global_search_shortcut, "Ctrl+Shift+F");
+    assert!(restored.preferences.close_to_tray);
+    assert!(!restored.preferences.scan_schedule.enabled);
+    assert!(restored.preferences.notifications_enabled);
+    assert!(!restored.preferences.autostart_enabled);
+}
+
+#[test]
+fn invalid_enhanced_preferences_are_rejected_before_replacement() {
+    let directory = tempfile::tempdir().unwrap();
+    let source_path = directory.path().join("archive");
+    fs::create_dir(&source_path).unwrap();
+    let database = open_database(&directory, "index.sqlite3");
+    seed_index(&database, &source_path);
+    let path = directory.path().join("invalid-preferences.json");
+    let mut backup = empty_backup(1);
+    backup["preferences"]["scanSchedule"] =
+        json!({ "enabled": true, "mode": "interval", "intervalHours": 5 });
+    fs::write(&path, serde_json::to_vec(&backup).unwrap()).unwrap();
+
+    let error = BackupService::new(&database)
+        .restore(path.to_str().unwrap())
+        .unwrap_err();
+
+    assert_eq!(error.code, ErrorCode::InvalidInput);
+    assert_eq!(error.field.as_deref(), Some("preferences.scanSchedule"));
+    assert!(IndexSourceRepository::new(&database)
+        .get("source-a")
+        .unwrap()
+        .is_some());
 }
 
 #[test]

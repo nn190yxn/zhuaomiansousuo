@@ -86,7 +86,7 @@ export function PreviewPane({ document, fullWidth, onCollapse, onToggleFullWidth
     <div className="preview-pane">
       <header className="preview-pane-header">
         <div>
-          <p className="eyebrow">FILE PREVIEW</p>
+          <p className="eyebrow">文件预览</p>
           <h3>{document?.fileName ?? "文件预览"}</h3>
           {document && <p>{document.extension.toUpperCase()} · {formatSize(document.sizeBytes)}</p>}
         </div>
@@ -188,7 +188,7 @@ function BinaryPreview({ content, fileName, zoom }: {
 function PreviewFallback({ document, message }: { document: DocumentSummary; message: string }) {
   return (
     <div className="preview-fallback">
-      <p className="eyebrow">PREVIEW LIMITED</p>
+      <p className="eyebrow">预览受限</p>
       <h4>当前使用系统操作确认文件</h4>
       <p>{message}</p>
       <dl>

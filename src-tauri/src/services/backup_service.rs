@@ -25,10 +25,70 @@ pub struct BackupPreferences {
     #[serde(default = "default_theme")]
     pub theme: String,
     pub workspace_split: f64,
+    #[serde(default = "default_global_search_shortcut")]
+    pub global_search_shortcut: String,
+    #[serde(default = "default_close_to_tray")]
+    pub close_to_tray: bool,
+    #[serde(default)]
+    pub scan_schedule: ScanSchedule,
+    #[serde(default = "default_notifications_enabled")]
+    pub notifications_enabled: bool,
+    #[serde(default)]
+    pub autostart_enabled: bool,
+}
+
+impl Default for BackupPreferences {
+    fn default() -> Self {
+        Self {
+            default_time_dimension: "modifiedAt".into(),
+            theme: default_theme(),
+            workspace_split: 42.0,
+            global_search_shortcut: default_global_search_shortcut(),
+            close_to_tray: default_close_to_tray(),
+            scan_schedule: ScanSchedule::default(),
+            notifications_enabled: default_notifications_enabled(),
+            autostart_enabled: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ScanSchedule {
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_time: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interval_hours: Option<u8>,
+}
+
+impl Default for ScanSchedule {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            mode: None,
+            local_time: None,
+            interval_hours: None,
+        }
+    }
 }
 
 fn default_theme() -> String {
     "parchment".into()
+}
+
+fn default_global_search_shortcut() -> String {
+    "Ctrl+Shift+F".into()
+}
+
+fn default_close_to_tray() -> bool {
+    true
+}
+
+fn default_notifications_enabled() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -88,7 +148,7 @@ impl<'a> BackupService<'a> {
             data,
         };
         let bytes = serde_json::to_vec_pretty(&envelope)
-            .map_err(|_| invalid_backup("The backup could not be serialized."))?;
+            .map_err(|_| invalid_backup("备份数据无法序列化。"))?;
         atomic_write(Path::new(path), &bytes)?;
         Ok(result)
     }
@@ -101,16 +161,15 @@ impl<'a> BackupService<'a> {
         {
             return Err(DomainError {
                 code: ErrorCode::ScanAlreadyRunning,
-                message: "The index backup can be restored after active scans finish.".into(),
+                message: "索引备份只能在活动扫描完成后恢复。".into(),
                 field: Some("path".into()),
             });
         }
-        let bytes = fs::read(path)
-            .map_err(|_| file_error("The selected backup file could not be read."))?;
+        let bytes = fs::read(path).map_err(|_| file_error("所选备份文件无法读取。"))?;
         let envelope: BackupEnvelope = serde_json::from_slice(&bytes)
-            .map_err(|_| invalid_backup("The selected file is not a valid index backup."))?;
+            .map_err(|_| invalid_backup("所选文件不是有效的索引备份。"))?;
         if envelope.format != BACKUP_FORMAT || envelope.version != BACKUP_VERSION {
-            return Err(invalid_backup("The backup version is not supported."));
+            return Err(invalid_backup("备份版本不受支持。"));
         }
         validate_preferences(&envelope.preferences)?;
         validate_data(&envelope.data)?;
@@ -188,10 +247,7 @@ fn validate_backup_path(path: &str) -> Result<(), DomainError> {
             .map(|value| value.eq_ignore_ascii_case("json"))
             != Some(true)
     {
-        return Err(invalid_field(
-            "The backup path must point to a .json file.",
-            "path",
-        ));
+        return Err(invalid_field("备份路径必须指向 .json 文件。", "path"));
     }
     Ok(())
 }
@@ -202,7 +258,7 @@ fn validate_preferences(preferences: &BackupPreferences) -> Result<(), DomainErr
         "modifiedAt" | "createdAt"
     ) {
         return Err(invalid_field(
-            "The default time dimension is invalid.",
+            "默认时间维度无效。",
             "preferences.defaultTimeDimension",
         ));
     }
@@ -210,17 +266,80 @@ fn validate_preferences(preferences: &BackupPreferences) -> Result<(), DomainErr
         || !(32.0..=68.0).contains(&preferences.workspace_split)
     {
         return Err(invalid_field(
-            "The workspace split preference is invalid.",
+            "工作区分割偏好无效。",
             "preferences.workspaceSplit",
         ));
     }
     if !matches!(preferences.theme.as_str(), "parchment" | "minimal") {
+        return Err(invalid_field("外观主题无效。", "preferences.theme"));
+    }
+    if !valid_shortcut(&preferences.global_search_shortcut) {
         return Err(invalid_field(
-            "The appearance theme is invalid.",
-            "preferences.theme",
+            "全局搜索快捷键无效。",
+            "preferences.globalSearchShortcut",
         ));
     }
+    validate_scan_schedule(&preferences.scan_schedule)?;
     Ok(())
+}
+
+fn valid_shortcut(shortcut: &str) -> bool {
+    if shortcut.len() < 3 || shortcut.len() > 64 || shortcut.trim() != shortcut {
+        return false;
+    }
+    let parts = shortcut.split('+').collect::<Vec<_>>();
+    if parts.len() < 2 {
+        return false;
+    }
+    let mut modifiers = BTreeSet::new();
+    if !parts[..parts.len() - 1].iter().all(|modifier| {
+        matches!(*modifier, "Ctrl" | "Alt" | "Shift" | "Super") && modifiers.insert(*modifier)
+    }) {
+        return false;
+    }
+    let key = parts[parts.len() - 1];
+    matches!(key.as_bytes(), [b'A'..=b'Z'] | [b'0'..=b'9'])
+        || key
+            .strip_prefix('F')
+            .and_then(|number| number.parse::<u8>().ok())
+            .is_some_and(|number| (1..=24).contains(&number))
+}
+
+fn validate_scan_schedule(schedule: &ScanSchedule) -> Result<(), DomainError> {
+    let valid = if !schedule.enabled {
+        schedule.mode.is_none()
+            && schedule.local_time.is_none()
+            && schedule.interval_hours.is_none()
+    } else {
+        match schedule.mode.as_deref() {
+            Some("daily") => {
+                schedule.local_time.as_deref().is_some_and(valid_local_time)
+                    && schedule.interval_hours.is_none()
+            }
+            Some("interval") => {
+                schedule.local_time.is_none()
+                    && schedule
+                        .interval_hours
+                        .is_some_and(|hours| matches!(hours, 6 | 12 | 24))
+            }
+            _ => false,
+        }
+    };
+    if valid {
+        Ok(())
+    } else {
+        Err(invalid_field("扫描计划无效。", "preferences.scanSchedule"))
+    }
+}
+
+fn valid_local_time(value: &str) -> bool {
+    let Some((hour, minute)) = value.split_once(':') else {
+        return false;
+    };
+    hour.len() == 2
+        && minute.len() == 2
+        && hour.parse::<u8>().is_ok_and(|hour| hour < 24)
+        && minute.parse::<u8>().is_ok_and(|minute| minute < 60)
 }
 
 fn validate_data(data: &BackupData) -> Result<(), DomainError> {
@@ -249,9 +368,7 @@ fn validate_data(data: &BackupData) -> Result<(), DomainError> {
     let mut source_paths = BTreeSet::new();
     for source in &data.index_sources {
         if source.path.trim().is_empty() || !source_paths.insert(source.path.as_str()) {
-            return Err(invalid_backup(
-                "Index source paths must be present and unique.",
-            ));
+            return Err(invalid_backup("索引源路径必须存在且唯一。"));
         }
     }
     for topic in &data.topics {
@@ -262,7 +379,7 @@ fn validate_data(data: &BackupData) -> Result<(), DomainError> {
                 "manual" | "high" | "medium" | "low"
             )
         {
-            return Err(invalid_backup("A topic record contains invalid metadata."));
+            return Err(invalid_backup("主题记录包含无效的元数据。"));
         }
     }
     let sources_by_id = data
@@ -279,9 +396,9 @@ fn validate_data(data: &BackupData) -> Result<(), DomainError> {
     for document in &data.documents {
         let source = sources_by_id
             .get(document.source_id.as_str())
-            .ok_or_else(|| invalid_backup("A document references an unknown index source."))?;
+            .ok_or_else(|| invalid_backup("文档引用了未知的索引源。"))?;
         if !topic_ids.contains(document.topic_id.as_str()) {
-            return Err(invalid_backup("A document references an unknown topic."));
+            return Err(invalid_backup("文档引用了未知的主题。"));
         }
         if document.size_bytes < 0
             || document.file_name.trim().is_empty()
@@ -290,9 +407,7 @@ fn validate_data(data: &BackupData) -> Result<(), DomainError> {
             || !document_paths
                 .insert((document.source_id.as_str(), document.absolute_path.as_str()))
         {
-            return Err(invalid_backup(
-                "A document record contains inconsistent metadata.",
-            ));
+            return Err(invalid_backup("文档记录包含不一致的元数据。"));
         }
     }
     let mut rule_documents = BTreeSet::new();
@@ -319,9 +434,7 @@ fn validate_data(data: &BackupData) -> Result<(), DomainError> {
                 .as_deref()
                 .is_some_and(|path| !rule_paths.insert((rule.source_id.as_deref(), path)))
         {
-            return Err(invalid_backup(
-                "A manual grouping rule contains an inconsistent reference.",
-            ));
+            return Err(invalid_backup("手动分组规则包含不一致的引用。"));
         }
         if let Some(document_id) = rule.document_id.as_deref() {
             let document = documents_by_id[document_id];
@@ -331,9 +444,7 @@ fn validate_data(data: &BackupData) -> Result<(), DomainError> {
                     .as_deref()
                     .is_some_and(|source_id| source_id != document.source_id)
             {
-                return Err(invalid_backup(
-                    "A manual grouping rule does not match its document relationship.",
-                ));
+                return Err(invalid_backup("手动分组规则与其文档关系不匹配。"));
             }
         }
     }
@@ -347,15 +458,11 @@ fn validate_data(data: &BackupData) -> Result<(), DomainError> {
                 .all(|character| character.is_ascii_alphanumeric())
             || !extensions.insert(rule.extension.as_str())
         {
-            return Err(invalid_backup(
-                "Extension rules must contain unique valid extensions.",
-            ));
+            return Err(invalid_backup("扩展名规则必须包含唯一有效的扩展名。"));
         }
     }
     if !data.extension_rules.iter().any(|rule| rule.enabled) {
-        return Err(invalid_backup(
-            "At least one extension rule must be enabled.",
-        ));
+        return Err(invalid_backup("至少需要启用一条扩展名规则。"));
     }
     Ok(())
 }
@@ -367,10 +474,7 @@ fn unique_ids<'a>(
     let mut unique = BTreeSet::new();
     for id in ids {
         if id.trim().is_empty() || !unique.insert(id) {
-            return Err(invalid_field(
-                "Backup record IDs must be present and unique.",
-                field,
-            ));
+            return Err(invalid_field("备份记录 ID 必须存在且唯一。", field));
         }
     }
     Ok(unique)
@@ -403,19 +507,18 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), DomainError> {
     let file_name = path
         .file_name()
         .and_then(|value| value.to_str())
-        .ok_or_else(|| invalid_field("The backup path is invalid.", "path"))?;
+        .ok_or_else(|| invalid_field("备份路径无效。", "path"))?;
     let temporary = parent.join(format!(".{file_name}.{}.tmp", Uuid::new_v4()));
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&temporary)
-        .map_err(|_| file_error("The temporary backup file could not be created."))?;
+        .map_err(|_| file_error("无法创建临时备份文件。"))?;
     let write_result = file.write_all(bytes).and_then(|()| file.sync_all());
     if write_result.is_err() {
-        return Err(file_error("The backup file could not be written."));
+        return Err(file_error("备份文件写入失败。"));
     }
-    replace_file(&temporary, path)
-        .map_err(|_| file_error("The backup file could not be finalized."))
+    replace_file(&temporary, path).map_err(|_| file_error("备份文件无法最终确定。"))
 }
 
 #[cfg(not(target_os = "windows"))]

@@ -4,10 +4,8 @@ import type { CSSProperties } from "react";
 import type { DocumentSummary, IndexSource, Page, SearchQuery, TopicSummary } from "../../domain/models";
 import { commandClient } from "../../lib/commandClient";
 import { PreviewPane } from "../preview/PreviewPane";
+import { readPreferences, updatePreferences } from "../settings/productivityPreference";
 import { TopicDetailPanel } from "../topics/TopicDetailPanel";
-
-const SPLIT_PREFERENCE_KEY = "document-index.workspace-split";
-const TIME_DIMENSION_KEY = "document-index.default-time-dimension";
 
 const BASE_QUERY: SearchQuery = {
   text: "",
@@ -88,7 +86,7 @@ export function SearchWorkspace({ libraryMode = false }: { libraryMode?: boolean
   ]);
 
   useEffect(() => {
-    safeStorageSet(SPLIT_PREFERENCE_KEY, String(split));
+    updatePreferences({ workspaceSplit: split });
   }, [split]);
 
   useEffect(() => {
@@ -116,7 +114,7 @@ export function SearchWorkspace({ libraryMode = false }: { libraryMode?: boolean
     <div className="search-workspace">
       <header className="search-toolbar">
         <div className="search-heading">
-          <p className="eyebrow">DOCUMENT LEDGER / {libraryMode ? "02" : "01"}</p>
+          <p className="eyebrow">资料台账 / {libraryMode ? "02" : "01"}</p>
           <h2 id="workspace-title">{libraryMode ? "全部资料" : "搜索工作台"}</h2>
           <span>{loading ? "正在检索" : `${results.total} 个主题`}</span>
         </div>
@@ -171,7 +169,7 @@ export function SearchWorkspace({ libraryMode = false }: { libraryMode?: boolean
               onChange={(event) => {
                 const [sortBy, sortDirection] = event.target.value.split(":") as [SearchQuery["sortBy"], SearchQuery["sortDirection"]];
                 if (sortBy === "modifiedAt" || sortBy === "createdAt") {
-                  safeStorageSet(TIME_DIMENSION_KEY, sortBy);
+                  updatePreferences({ defaultTimeDimension: sortBy });
                 }
                 updateQuery({ sortBy, sortDirection });
               }}
@@ -208,7 +206,7 @@ export function SearchWorkspace({ libraryMode = false }: { libraryMode?: boolean
                 }}
                 type="button"
               >
-                <span className="topic-card-index">{String(topic.documentCount).padStart(2, "0")} VERSIONS</span>
+                <span className="topic-card-index">{String(topic.documentCount).padStart(2, "0")} 个版本</span>
                 <strong>{topic.displayName}</strong>
                 <TopicMarker label="最新创建" document={topic.newestCreatedDocument} />
                 <TopicMarker label="最近修改" document={topic.recentlyModifiedDocument} />
@@ -252,7 +250,7 @@ export function SearchWorkspace({ libraryMode = false }: { libraryMode?: boolean
             event.preventDefault();
             const next = clampSplit(split + (event.key === "ArrowRight" ? 2 : -2));
             setSplit(next);
-            safeStorageSet(SPLIT_PREFERENCE_KEY, String(next));
+            updatePreferences({ workspaceSplit: next });
           }}
           onPointerDown={(event) => {
             event.currentTarget.setPointerCapture(event.pointerId);
@@ -326,16 +324,14 @@ function clampSplit(value: number) {
 }
 
 function readSplitPreference() {
-  const value = Number(safeStorageGet(SPLIT_PREFERENCE_KEY));
-  return Number.isFinite(value) && value >= 32 && value <= 68 ? value : 42;
+  return readPreferences().workspaceSplit;
 }
 
 function createDefaultQuery(): SearchQuery {
-  const preference = safeStorageGet(TIME_DIMENSION_KEY);
   return {
     ...BASE_QUERY,
     sourceIds: [],
-    sortBy: preference === "createdAt" ? "createdAt" : "modifiedAt",
+    sortBy: readPreferences().defaultTimeDimension,
   };
 }
 
@@ -344,20 +340,4 @@ function localDate(value: string, hours: number, minutes: number, seconds: numbe
   const [year, month, day] = value.split("-").map(Number);
   if (!year || !month || !day) return undefined;
   return new Date(year, month - 1, day, hours, minutes, seconds, milliseconds);
-}
-
-function safeStorageGet(key: string) {
-  try {
-    return window.localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-function safeStorageSet(key: string, value: string) {
-  try {
-    window.localStorage.setItem(key, value);
-  } catch {
-    // Preferences are optional; the indexed data remains authoritative.
-  }
 }

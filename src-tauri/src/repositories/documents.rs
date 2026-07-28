@@ -348,7 +348,7 @@ fn serialize_suggestion(
 fn structured_data_error() -> DomainError {
     DomainError {
         code: crate::domain::error::ErrorCode::DatabaseError,
-        message: "Grouping evidence could not be stored in the local database.".into(),
+        message: "分组证据无法存储到本地数据库。".into(),
         field: None,
     }
 }

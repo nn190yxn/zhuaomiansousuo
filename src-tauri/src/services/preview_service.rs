@@ -160,7 +160,7 @@ impl PreviewService {
 fn inactive_session(session_id: &str) -> DomainError {
     DomainError {
         code: ErrorCode::InvalidInput,
-        message: "The preview session is no longer active.".into(),
+        message: "预览会话已失效。".into(),
         field: Some(session_id.into()),
     }
 }
@@ -168,7 +168,7 @@ fn inactive_session(session_id: &str) -> DomainError {
 fn native_target_required() -> DomainError {
     DomainError {
         code: ErrorCode::InvalidInput,
-        message: "A Windows preview target is required for this document format.".into(),
+        message: "此文档格式需要指定 Windows 预览目标。".into(),
         field: Some("viewport".into()),
     }
 }
@@ -521,7 +521,7 @@ fn limited(reason: PreviewLimitReason) -> PreviewContent {
 fn document_not_found(document_id: &str) -> DomainError {
     DomainError {
         code: ErrorCode::DocumentNotFound,
-        message: "The selected document does not exist in the local index.".into(),
+        message: "选中的文档在本地索引中不存在。".into(),
         field: Some(document_id.into()),
     }
 }
@@ -529,7 +529,7 @@ fn document_not_found(document_id: &str) -> DomainError {
 fn preview_file_error(document_id: &str) -> DomainError {
     DomainError {
         code: ErrorCode::FileSystemError,
-        message: "The selected document could not be loaded for preview.".into(),
+        message: "无法加载选中的文档以进行预览。".into(),
         field: Some(document_id.into()),
     }
 }
@@ -537,7 +537,7 @@ fn preview_file_error(document_id: &str) -> DomainError {
 fn lock_error() -> DomainError {
     DomainError {
         code: ErrorCode::InternalError,
-        message: "The preview session state is unavailable.".into(),
+        message: "预览会话状态不可用。".into(),
         field: None,
     }
 }

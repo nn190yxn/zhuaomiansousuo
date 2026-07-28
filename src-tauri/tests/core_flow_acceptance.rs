@@ -352,6 +352,7 @@ fn core_metadata_flow_is_accepted_end_to_end() {
                 default_time_dimension: "modifiedAt".into(),
                 theme: "parchment".into(),
                 workspace_split: 50.0,
+                ..BackupPreferences::default()
             },
         )
         .unwrap();

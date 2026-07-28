@@ -19,6 +19,9 @@ import type {
   TopicId,
   TopicSummary,
 } from "./models";
+import type { BackupPreferences } from "./preferences";
+
+export type { BackupPreferences } from "./preferences";
 
 export const errorCodes = [
   "INVALID_INPUT",
@@ -47,12 +50,6 @@ export interface DomainError {
 export type CommandResult<T> =
   | { ok: true; data: T; version: number }
   | { ok: false; error: DomainError };
-
-export interface BackupPreferences {
-  defaultTimeDimension: "modifiedAt" | "createdAt";
-  theme: "parchment" | "minimal";
-  workspaceSplit: number;
-}
 
 export interface BackupExportResult {
   sourceCount: number;

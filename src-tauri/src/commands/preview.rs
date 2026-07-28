@@ -94,7 +94,7 @@ fn parent_window_handle(_window: &WebviewWindow) -> Result<isize, DomainError> {
 fn preview_window_unavailable() -> DomainError {
     DomainError {
         code: ErrorCode::FileSystemError,
-        message: "The preview host window is unavailable.".into(),
+        message: "预览宿主窗口不可用。".into(),
         field: None,
     }
 }

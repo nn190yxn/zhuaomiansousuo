@@ -80,13 +80,13 @@ impl<'a, A: ShellAdapter> ShellService<'a, A> {
             .ok_or_else(|| source_not_found(&document.source_id))?;
         let source_path = fs::canonicalize(&source.path).map_err(|_| DomainError {
             code: ErrorCode::SourceUnavailable,
-            message: "The document's index source is currently unavailable.".into(),
+            message: "文档的索引源当前不可用。".into(),
             field: Some(document.source_id.clone()),
         })?;
         if !source_path.is_dir() {
             return Err(DomainError {
                 code: ErrorCode::SourceUnavailable,
-                message: "The document's index source is currently unavailable.".into(),
+                message: "文档的索引源当前不可用。".into(),
                 field: Some(document.source_id),
             });
         }
@@ -98,7 +98,7 @@ impl<'a, A: ShellAdapter> ShellService<'a, A> {
         if !comparison_path(&document_path).starts_with(comparison_path(&source_path)) {
             return Err(DomainError {
                 code: ErrorCode::PathOutsideSource,
-                message: "The document path is outside its index source.".into(),
+                message: "文档路径超出了其索引源的范围。".into(),
                 field: Some(document_id.into()),
             });
         }
@@ -124,7 +124,7 @@ where
 {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
-        "Windows Shell is unavailable on this platform",
+        "Windows Shell 在当前平台不可用",
     ))
 }
 
@@ -142,7 +142,7 @@ fn comparison_path(path: &Path) -> PathBuf {
 fn document_not_found(document_id: &str) -> DomainError {
     DomainError {
         code: ErrorCode::DocumentNotFound,
-        message: "The selected document does not exist in the local index.".into(),
+        message: "选中的文档在本地索引中不存在。".into(),
         field: Some(document_id.into()),
     }
 }
@@ -150,7 +150,7 @@ fn document_not_found(document_id: &str) -> DomainError {
 fn unavailable_document(document_id: &str) -> DomainError {
     DomainError {
         code: ErrorCode::FileSystemError,
-        message: "The selected document is currently unavailable.".into(),
+        message: "选中的文档当前不可用。".into(),
         field: Some(document_id.into()),
     }
 }
@@ -158,7 +158,7 @@ fn unavailable_document(document_id: &str) -> DomainError {
 fn source_not_found(source_id: &str) -> DomainError {
     DomainError {
         code: ErrorCode::SourceNotFound,
-        message: "The document's index source does not exist.".into(),
+        message: "文档的索引源不存在。".into(),
         field: Some(source_id.into()),
     }
 }
@@ -166,7 +166,7 @@ fn source_not_found(source_id: &str) -> DomainError {
 fn shell_error(document_id: &str) -> DomainError {
     DomainError {
         code: ErrorCode::FileSystemError,
-        message: "Windows could not open the selected document location.".into(),
+        message: "Windows 无法打开选中的文档位置。".into(),
         field: Some(document_id.into()),
     }
 }

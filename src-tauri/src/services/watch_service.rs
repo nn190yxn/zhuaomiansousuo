@@ -317,7 +317,7 @@ fn fold_directories(mut directories: Vec<PathBuf>) -> Vec<PathBuf> {
 fn lock_error() -> DomainError {
     DomainError {
         code: ErrorCode::InternalError,
-        message: "The file monitor state is temporarily unavailable.".into(),
+        message: "文件监控状态暂时不可用。".into(),
         field: None,
     }
 }

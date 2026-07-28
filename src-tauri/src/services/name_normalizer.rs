@@ -123,7 +123,7 @@ fn semantic_sort_key(marker: &str) -> String {
 fn invalid_file_name(file_name: &str) -> DomainError {
     DomainError {
         code: ErrorCode::InvalidInput,
-        message: "The file name cannot be normalized.".into(),
+        message: "该文件名无法规范化。".into(),
         field: Some(file_name.into()),
     }
 }

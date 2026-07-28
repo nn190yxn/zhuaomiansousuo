@@ -124,7 +124,7 @@ fn run_migrations(connection: &mut Connection) -> rusqlite::Result<()> {
 fn database_error(_: rusqlite::Error) -> DomainError {
     DomainError {
         code: ErrorCode::DatabaseError,
-        message: "The local metadata database operation failed.".into(),
+        message: "本地元数据数据库操作失败。".into(),
         field: None,
     }
 }
@@ -132,7 +132,7 @@ fn database_error(_: rusqlite::Error) -> DomainError {
 fn lock_error<T>(_: std::sync::PoisonError<T>) -> DomainError {
     DomainError {
         code: ErrorCode::DatabaseError,
-        message: "The local metadata database is temporarily unavailable.".into(),
+        message: "本地元数据数据库暂时不可用。".into(),
         field: None,
     }
 }

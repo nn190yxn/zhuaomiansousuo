@@ -39,7 +39,16 @@ describe("BackupSettings", () => {
 
     await waitFor(() => expect(commandClient.exportIndexBackup).toHaveBeenCalledWith(
       "C:\\Backups\\index.json",
-      { defaultTimeDimension: "createdAt", theme: "parchment", workspaceSplit: 56 },
+      {
+        defaultTimeDimension: "createdAt",
+        theme: "parchment",
+        workspaceSplit: 56,
+        globalSearchShortcut: "Ctrl+Shift+F",
+        closeToTray: true,
+        scanSchedule: { enabled: false },
+        notificationsEnabled: true,
+        autostartEnabled: false,
+      },
     ));
     expect(await screen.findByText("备份已导出，包含 8 条文档元数据。")).toBeInTheDocument();
   });
@@ -50,7 +59,16 @@ describe("BackupSettings", () => {
     vi.mocked(commandClient.restoreIndexBackup).mockResolvedValue({
       ok: true,
       data: {
-        preferences: { defaultTimeDimension: "createdAt", theme: "minimal", workspaceSplit: 61 },
+        preferences: {
+          defaultTimeDimension: "createdAt",
+          theme: "minimal",
+          workspaceSplit: 61,
+          globalSearchShortcut: "Ctrl+Alt+F",
+          closeToTray: false,
+          scanSchedule: { enabled: true, mode: "interval", intervalHours: 12 },
+          notificationsEnabled: false,
+          autostartEnabled: true,
+        },
         sourceCount: 1,
         topicCount: 2,
         documentCount: 3,

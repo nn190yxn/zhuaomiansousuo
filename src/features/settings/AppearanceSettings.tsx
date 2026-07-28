@@ -30,7 +30,7 @@ export function AppearanceSettings({ theme, onThemeChange }: AppearanceSettingsP
     <section className="backup-section appearance-section" aria-labelledby="appearance-title">
       <div className="backup-section-heading">
         <div>
-          <p className="eyebrow">APPEARANCE</p>
+          <p className="eyebrow">外观</p>
           <h3 id="appearance-title">颜色与字体</h3>
         </div>
         <span>即时生效</span>

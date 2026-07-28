@@ -215,7 +215,7 @@ fn ensure_active(active: &Option<String>, session_id: &str) -> Result<(), Domain
     } else {
         Err(DomainError {
             code: ErrorCode::InvalidInput,
-            message: "The native preview session is no longer active.".into(),
+            message: "原生预览会话已失效。".into(),
             field: Some(session_id.into()),
         })
     }
@@ -244,7 +244,7 @@ fn validate_viewport(viewport: PreviewViewport) -> Result<(), DomainError> {
 fn invalid_input(field: &str) -> DomainError {
     DomainError {
         code: ErrorCode::InvalidInput,
-        message: "The native preview parameters are invalid.".into(),
+        message: "原生预览参数无效。".into(),
         field: Some(field.into()),
     }
 }
@@ -252,7 +252,7 @@ fn invalid_input(field: &str) -> DomainError {
 fn host_unavailable() -> DomainError {
     DomainError {
         code: ErrorCode::FileSystemError,
-        message: "The Windows preview handler is unavailable.".into(),
+        message: "Windows 预览处理程序不可用。".into(),
         field: None,
     }
 }

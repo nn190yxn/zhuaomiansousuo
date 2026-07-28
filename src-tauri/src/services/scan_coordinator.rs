@@ -227,14 +227,14 @@ impl ScanCoordinator {
             .get(source_id)?
             .ok_or_else(|| DomainError {
                 code: ErrorCode::SourceNotFound,
-                message: "The index source does not exist.".into(),
+                message: "该索引源不存在。".into(),
                 field: Some("sourceId".into()),
             })?;
         if !source.enabled || !source_path_accessible(Path::new(&source.path)) {
             source_repository.update_scan_state(&source.id, "unavailable", None, None)?;
             return Err(DomainError {
                 code: ErrorCode::SourceUnavailable,
-                message: "The index source is unavailable for reconciliation.".into(),
+                message: "该索引源无法用于协调。".into(),
                 field: Some(source.id),
             });
         }
@@ -383,13 +383,13 @@ impl ScanCoordinator {
                 }
                 let source = repository.get(source_id)?.ok_or_else(|| DomainError {
                     code: ErrorCode::SourceNotFound,
-                    message: "An index source selected for scanning does not exist.".into(),
+                    message: "所选索引源不存在。".into(),
                     field: Some("sourceIds".into()),
                 })?;
                 if !source.enabled {
                     return Err(DomainError {
                         code: ErrorCode::SourceUnavailable,
-                        message: "A paused index source cannot be scanned.".into(),
+                        message: "已暂停的索引源无法扫描。".into(),
                         field: Some(source.id),
                     });
                 }
@@ -400,7 +400,7 @@ impl ScanCoordinator {
         if sources.is_empty() {
             return Err(DomainError {
                 code: ErrorCode::InvalidInput,
-                message: "At least one enabled index source is required.".into(),
+                message: "至少需要一个已启用的索引源。".into(),
                 field: Some("sourceIds".into()),
             });
         }
@@ -421,7 +421,7 @@ impl ScanCoordinator {
             }
             sources.push(repository.get(source_id)?.ok_or_else(|| DomainError {
                 code: ErrorCode::SourceNotFound,
-                message: "An index source selected for scanning does not exist.".into(),
+                message: "所选索引源不存在。".into(),
                 field: Some("sourceIds".into()),
             })?);
         }
@@ -541,7 +541,7 @@ impl ScanCoordinator {
                 .update_scan_state(&source.id, "scanning", Some(&scan_started_at), None)?
                 .ok_or_else(|| DomainError {
                     code: ErrorCode::SourceNotFound,
-                    message: "An index source selected for scanning does not exist.".into(),
+                    message: "所选索引源不存在。".into(),
                     field: Some("sourceIds".into()),
                 })?;
             if !source.enabled {
@@ -838,7 +838,7 @@ impl ScanCoordinator {
         error_type: &str,
     ) -> Result<(), DomainError> {
         run.failure_count += 1;
-        run.error_summary = Some(format!("{} path(s) could not be read", run.failure_count));
+        run.error_summary = Some(format!("{} 个路径无法读取", run.failure_count));
         let error = ScanErrorRecord {
             id: None,
             scan_id: run.id.clone(),
@@ -887,7 +887,7 @@ impl ScanCoordinator {
             }
             run.status = "failed".into();
             run.completed_at = Some(now_timestamp());
-            run.error_summary = Some(format!("scan failed: {:?}", error.code));
+            run.error_summary = Some(format!("扫描失败: {:?}", error.code));
             if repository.upsert_run(&run).is_ok() {
                 emit_progress(progress_sink, &run, Instant::now());
             }
@@ -958,7 +958,7 @@ fn reconcile_directories(
         {
             return Err(DomainError {
                 code: ErrorCode::PathOutsideSource,
-                message: "A reconciliation path is outside its index source.".into(),
+                message: "协调路径在其索引源之外。".into(),
                 field: Some("path".into()),
             });
         }
@@ -1101,7 +1101,7 @@ fn error_type(error: &DomainError) -> &'static str {
 fn scan_not_found() -> DomainError {
     DomainError {
         code: ErrorCode::ScanNotFound,
-        message: "The scan run does not exist.".into(),
+        message: "该扫描任务不存在。".into(),
         field: Some("scanId".into()),
     }
 }
@@ -1109,7 +1109,7 @@ fn scan_not_found() -> DomainError {
 fn scan_already_running() -> DomainError {
     DomainError {
         code: ErrorCode::ScanAlreadyRunning,
-        message: "An index source already has an active scan.".into(),
+        message: "某个索引源已经在进行扫描。".into(),
         field: Some("sourceIds".into()),
     }
 }
@@ -1117,7 +1117,7 @@ fn scan_already_running() -> DomainError {
 fn operation_already_running() -> DomainError {
     DomainError {
         code: ErrorCode::ScanAlreadyRunning,
-        message: "Another index operation is currently active.".into(),
+        message: "另一项索引操作正在进行中。".into(),
         field: None,
     }
 }
@@ -1125,7 +1125,7 @@ fn operation_already_running() -> DomainError {
 fn file_system_error() -> DomainError {
     DomainError {
         code: ErrorCode::FileSystemError,
-        message: "File system metadata could not be read.".into(),
+        message: "无法读取文件系统元数据。".into(),
         field: None,
     }
 }
@@ -1133,7 +1133,7 @@ fn file_system_error() -> DomainError {
 fn invalid_scan_status() -> DomainError {
     DomainError {
         code: ErrorCode::DatabaseError,
-        message: "The local metadata database contains invalid scan progress.".into(),
+        message: "本地元数据数据库包含无效的扫描进度数据。".into(),
         field: None,
     }
 }
@@ -1141,7 +1141,7 @@ fn invalid_scan_status() -> DomainError {
 fn internal_lock_error() -> DomainError {
     DomainError {
         code: ErrorCode::InternalError,
-        message: "The scan coordinator is temporarily unavailable.".into(),
+        message: "扫描协调器暂时不可用。".into(),
         field: None,
     }
 }

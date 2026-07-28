@@ -71,7 +71,7 @@ impl<'a> TopicService<'a> {
             .collect::<Vec<_>>();
         if source_topic_ids.len() < 2 {
             return Err(invalid_input(
-                "At least two distinct topics are required for a merge.",
+                "至少需要两个不同的主题才能合并。",
                 "sourceTopicIds",
             ));
         }
@@ -95,11 +95,9 @@ impl<'a> TopicService<'a> {
     ) -> Result<TopicDetail, DomainError> {
         let suggestion = GroupingRepository::new(self.database)
             .get_suggestion(suggestion_id)?
-            .ok_or_else(|| invalid_suggestion("The grouping suggestion does not exist."))?;
+            .ok_or_else(|| invalid_suggestion("该分组建议不存在。"))?;
         if suggestion.status != "pending" {
-            return Err(invalid_suggestion(
-                "The grouping suggestion has already been resolved.",
-            ));
+            return Err(invalid_suggestion("该分组建议已被处理。"));
         }
         let target_name = validate_name(&suggestion.proposed_display_name)?;
         let source_topic_ids = suggestion
@@ -111,9 +109,7 @@ impl<'a> TopicService<'a> {
             .into_iter()
             .collect::<Vec<_>>();
         if source_topic_ids.len() < 2 {
-            return Err(invalid_suggestion(
-                "The grouping suggestion must reference at least two topics.",
-            ));
+            return Err(invalid_suggestion("分组建议必须引用至少两个主题。"));
         }
         let topics = TopicRepository::new(self.database);
         for topic_id in &source_topic_ids {
@@ -127,9 +123,7 @@ impl<'a> TopicService<'a> {
             target_name,
             &now_timestamp(),
         )? {
-            return Err(invalid_suggestion(
-                "The grouping suggestion has already been resolved.",
-            ));
+            return Err(invalid_suggestion("该分组建议已被处理。"));
         }
         self.detail(&target_topic_id, SortField::ModifiedAt, SortDirection::Desc)
     }
@@ -148,10 +142,7 @@ impl<'a> TopicService<'a> {
             .into_iter()
             .collect::<Vec<_>>();
         if document_ids.is_empty() {
-            return Err(invalid_input(
-                "At least one document is required.",
-                "documentIds",
-            ));
+            return Err(invalid_input("至少需要一个文档。", "documentIds"));
         }
         let documents = DocumentRepository::new(self.database);
         for document_id in &document_ids {
@@ -181,7 +172,7 @@ impl<'a> TopicService<'a> {
             }
             _ => {
                 return Err(invalid_input(
-                    "Choose one existing topic or provide one new topic name.",
+                    "请选择一个已有主题或提供一个新的主题名称。",
                     "targetTopicId",
                 ));
             }
@@ -271,7 +262,7 @@ fn validate_name(value: &str) -> Result<&str, DomainError> {
     let value = value.trim();
     if value.is_empty() || value.chars().count() > 200 {
         Err(invalid_input(
-            "A topic name between 1 and 200 characters is required.",
+            "请输入 1 到 200 个字符的主题名称。",
             "displayName",
         ))
     } else {
@@ -294,7 +285,7 @@ fn invalid_suggestion(message: &str) -> DomainError {
 fn topic_not_found() -> DomainError {
     DomainError {
         code: ErrorCode::TopicNotFound,
-        message: "The topic does not exist.".into(),
+        message: "该主题不存在。".into(),
         field: Some("topicId".into()),
     }
 }
@@ -302,7 +293,7 @@ fn topic_not_found() -> DomainError {
 fn document_not_found() -> DomainError {
     DomainError {
         code: ErrorCode::DocumentNotFound,
-        message: "A selected document does not exist.".into(),
+        message: "所选文档不存在。".into(),
         field: Some("documentIds".into()),
     }
 }
@@ -310,7 +301,7 @@ fn document_not_found() -> DomainError {
 fn invalid_record() -> DomainError {
     DomainError {
         code: ErrorCode::DatabaseError,
-        message: "The local metadata database contains invalid topic data.".into(),
+        message: "本地元数据数据库包含无效的主题数据。".into(),
         field: None,
     }
 }

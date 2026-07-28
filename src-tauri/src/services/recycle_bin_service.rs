@@ -125,7 +125,7 @@ fn recycle_paths(paths: &[PathBuf]) -> io::Result<()> {
     if status == 0 && !operation.fAnyOperationsAborted.as_bool() {
         Ok(())
     } else {
-        Err(io::Error::other("Windows recycle operation failed"))
+        Err(io::Error::other("Windows 回收站操作失败"))
     }
 }
 
@@ -133,7 +133,7 @@ fn recycle_paths(paths: &[PathBuf]) -> io::Result<()> {
 fn recycle_paths(_paths: &[PathBuf]) -> io::Result<()> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
-        "Windows recycle bin is unavailable on this platform",
+        "Windows 回收站在当前平台不可用",
     ))
 }
 
@@ -149,15 +149,14 @@ fn open_system_recycle_bin() -> io::Result<()> {
 fn open_system_recycle_bin() -> io::Result<()> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
-        "Windows recycle bin is unavailable on this platform",
+        "Windows 回收站在当前平台不可用",
     ))
 }
 
 fn invalid_confirmation() -> DomainError {
     DomainError {
         code: ErrorCode::InvalidInput,
-        message: "Explicit confirmation is required before moving documents to the recycle bin."
-            .into(),
+        message: "将文档移至回收站前需要明确确认。".into(),
         field: Some("confirmationToken".into()),
     }
 }
@@ -165,7 +164,7 @@ fn invalid_confirmation() -> DomainError {
 fn invalid_document_ids() -> DomainError {
     DomainError {
         code: ErrorCode::InvalidInput,
-        message: "At least one document must be selected for recycling.".into(),
+        message: "至少需要选择一个文档进行回收。".into(),
         field: Some("documentIds".into()),
     }
 }
@@ -173,7 +172,7 @@ fn invalid_document_ids() -> DomainError {
 fn recycle_failed() -> DomainError {
     DomainError {
         code: ErrorCode::FileSystemError,
-        message: "Windows could not move the selected documents to the recycle bin.".into(),
+        message: "Windows 无法将选中的文档移至回收站。".into(),
         field: None,
     }
 }
@@ -181,7 +180,7 @@ fn recycle_failed() -> DomainError {
 fn recycle_bin_unavailable() -> DomainError {
     DomainError {
         code: ErrorCode::FileSystemError,
-        message: "Windows could not open the recycle bin.".into(),
+        message: "Windows 无法打开回收站。".into(),
         field: None,
     }
 }

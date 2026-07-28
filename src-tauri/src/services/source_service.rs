@@ -61,7 +61,7 @@ impl<'a> SourceService<'a> {
             if paths_overlap(&normalized, &existing) {
                 return Err(DomainError {
                     code: ErrorCode::SourceOverlap,
-                    message: "The selected directory overlaps an existing index source.".into(),
+                    message: "选中的目录与已有索引源重叠。".into(),
                     field: Some(source.id),
                 });
             }
@@ -90,7 +90,7 @@ impl<'a> SourceService<'a> {
         let repository = IndexSourceRepository::new(self.database);
         let source = repository.get(source_id)?.ok_or_else(|| DomainError {
             code: ErrorCode::SourceNotFound,
-            message: "The index source does not exist.".into(),
+            message: "索引源不存在。".into(),
             field: Some("sourceId".into()),
         })?;
         let enabled_status = if source_path_accessible(Path::new(&source.path)) {
@@ -102,7 +102,7 @@ impl<'a> SourceService<'a> {
             .set_enabled(&source.id, enabled, enabled_status)?
             .ok_or_else(|| DomainError {
                 code: ErrorCode::SourceNotFound,
-                message: "The index source does not exist.".into(),
+                message: "索引源不存在。".into(),
                 field: Some("sourceId".into()),
             })?;
         record_to_source(source)
@@ -119,7 +119,7 @@ impl<'a> SourceService<'a> {
         if normalized.is_empty() {
             return Err(DomainError {
                 code: ErrorCode::InvalidInput,
-                message: "At least one document extension must remain enabled.".into(),
+                message: "至少需要保留一个启用的文档扩展名。".into(),
                 field: Some("extensions".into()),
             });
         }
@@ -165,7 +165,7 @@ fn normalize_existing_directory(path: &str) -> Result<PathBuf, DomainError> {
     }
     let normalized = fs::canonicalize(path).map_err(|_| DomainError {
         code: ErrorCode::SourceUnavailable,
-        message: "The selected directory is unavailable.".into(),
+        message: "选中的目录不可用。".into(),
         field: Some("path".into()),
     })?;
     if !normalized.is_dir() {
@@ -211,7 +211,7 @@ fn normalize_extension(extension: &str) -> Result<String, DomainError> {
     } else {
         Err(DomainError {
             code: ErrorCode::InvalidInput,
-            message: "A document extension contains unsupported characters.".into(),
+            message: "文档扩展名包含不支持的字符。".into(),
             field: Some("extensions".into()),
         })
     }
@@ -220,7 +220,7 @@ fn normalize_extension(extension: &str) -> Result<String, DomainError> {
 fn invalid_path_error() -> DomainError {
     DomainError {
         code: ErrorCode::InvalidInput,
-        message: "An accessible directory path is required.".into(),
+        message: "需要提供可访问的目录路径。".into(),
         field: Some("path".into()),
     }
 }
@@ -235,7 +235,7 @@ pub(crate) fn record_to_source(record: IndexSourceRecord) -> Result<IndexSource,
         _ => {
             return Err(DomainError {
                 code: ErrorCode::DatabaseError,
-                message: "The local metadata database contains an invalid source status.".into(),
+                message: "本地元数据数据库包含无效的源状态。".into(),
                 field: None,
             })
         }

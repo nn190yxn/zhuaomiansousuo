@@ -122,7 +122,7 @@ export function App() {
         <div className="brand-lockup">
           <span className="brand-mark" aria-hidden="true">DI</span>
           <div>
-            <p className="eyebrow">LOCAL ARCHIVE</p>
+            <p className="eyebrow">本地归档</p>
             <h1>资料索引</h1>
           </div>
         </div>
@@ -153,7 +153,7 @@ export function App() {
           <>
             <header className="workspace-header">
               <div>
-                <p className="eyebrow">DOCUMENT LEDGER / {view.index}</p>
+                <p className="eyebrow">资料台账 / {view.index}</p>
                 <h2 id="workspace-title">{view.title}</h2>
                 <p>{view.description} 索引只保存文件系统元数据。</p>
               </div>

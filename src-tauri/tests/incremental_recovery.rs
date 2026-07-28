@@ -499,6 +499,7 @@ fn restored_backup_rebuilds_derived_data_and_accepts_later_local_updates() {
                 default_time_dimension: "modifiedAt".into(),
                 theme: "parchment".into(),
                 workspace_split: 50.0,
+                ..BackupPreferences::default()
             },
         )
         .unwrap();

@@ -170,7 +170,7 @@ export function SourceManager({ onScanStarted, onSourcesChanged }: {
     <div className="source-manager">
       <header className="source-manager-header">
         <div>
-          <p className="eyebrow">DOCUMENT LEDGER / 04</p>
+          <p className="eyebrow">资料台账 / 04</p>
           <h2 id="workspace-title">管理应用可以扫描的位置</h2>
           <p>添加本地磁盘或目录，扫描只读取文件系统元数据。</p>
         </div>
@@ -183,12 +183,12 @@ export function SourceManager({ onScanStarted, onSourcesChanged }: {
 
       <section className="source-section" aria-labelledby="source-list-title">
         <div className="source-section-heading">
-          <div><p className="eyebrow">INDEX SOURCES</p><h3 id="source-list-title">索引位置</h3></div>
+          <div><p className="eyebrow">索引来源</p><h3 id="source-list-title">索引位置</h3></div>
           <span>{sources.length} 个位置</span>
         </div>
         {loading ? <p className="source-empty">正在读取索引配置。</p> : sources.length === 0 ? (
           <div className="source-onboarding">
-            <p className="eyebrow">FIRST INDEX</p>
+            <p className="eyebrow">首次索引</p>
             <h4>选择资料目录，开始建立本地索引</h4>
             <p>应用只读取文件名、路径、大小和文件时间。目录保存后会立即开始首次扫描。</p>
             <button disabled={busyAction === "add"} onClick={() => void addSource()} type="button">
@@ -228,7 +228,7 @@ export function SourceManager({ onScanStarted, onSourcesChanged }: {
       <div className="source-settings-grid">
         <section className="source-section extension-settings" aria-labelledby="extension-title">
           <div className="source-section-heading">
-            <div><p className="eyebrow">FILE TYPES</p><h3 id="extension-title">文档扩展名</h3></div>
+            <div><p className="eyebrow">文件类型</p><h3 id="extension-title">文档扩展名</h3></div>
             <span>{rules.filter((rule) => rule.enabled).length} 项启用</span>
           </div>
           <div className="extension-grid">
@@ -249,7 +249,7 @@ export function SourceManager({ onScanStarted, onSourcesChanged }: {
 
         <section className="source-section scan-errors" aria-labelledby="scan-error-title">
           <div className="source-section-heading">
-            <div><p className="eyebrow">SCAN LOG</p><h3 id="scan-error-title">扫描错误</h3></div>
+            <div><p className="eyebrow">扫描日志</p><h3 id="scan-error-title">扫描错误</h3></div>
             <button aria-expanded={errorsOpen} onClick={() => setErrorsOpen((current) => !current)} type="button">
               {errorsOpen ? "收起错误" : `查看错误 (${errors.length})`}
             </button>

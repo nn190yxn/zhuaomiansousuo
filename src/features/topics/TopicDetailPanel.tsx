@@ -2,8 +2,7 @@ import { useEffect, useState } from "react";
 
 import type { DocumentSummary, SortField, TopicDetail } from "../../domain/models";
 import { commandClient, RECYCLE_CONFIRMATION_TOKEN } from "../../lib/commandClient";
-
-const TIME_DIMENSION_KEY = "document-index.default-time-dimension";
+import { readPreferences, updatePreferences } from "../settings/productivityPreference";
 
 interface TopicDetailPanelProps {
   topicId: string;
@@ -58,7 +57,7 @@ export function TopicDetailPanel({ topicId, onTopicUpdated, onPreviewDocument, p
   function changeSort(nextSort: SortField) {
     setSortBy(nextSort);
     if (nextSort === "modifiedAt" || nextSort === "createdAt") {
-      window.localStorage.setItem(TIME_DIMENSION_KEY, nextSort);
+      updatePreferences({ defaultTimeDimension: nextSort });
     }
   }
 
@@ -113,7 +112,7 @@ export function TopicDetailPanel({ topicId, onTopicUpdated, onPreviewDocument, p
     <div className="topic-detail">
       <header className="topic-detail-header">
         <div>
-          <p className="eyebrow">TOPIC DETAIL</p>
+          <p className="eyebrow">主题详情</p>
           <span className="preview-count">{detail.documentCount} 个版本</span>
           <h3>{detail.displayName}</h3>
           <p>规范化名称：{detail.canonicalName}</p>
@@ -170,7 +169,7 @@ export function TopicDetailPanel({ topicId, onTopicUpdated, onPreviewDocument, p
       {confirmationDocuments.length > 0 && (
         <div aria-label="确认移入回收站" aria-modal="true" className="recycle-backdrop" role="dialog">
           <section className="recycle-confirmation">
-            <p className="eyebrow">WINDOWS RECYCLE BIN</p>
+            <p className="eyebrow">WINDOWS 回收站</p>
             <h4>确认移入回收站</h4>
             <p>{confirmationDocuments.length} 个文件将从“{detail.displayName}”主题移入 Windows 回收站，可在系统回收站中恢复。</p>
             <ul>
@@ -247,7 +246,7 @@ function DetailState({ title, description, role }: { title: string; description:
 }
 
 function readTimeDimension(): SortField {
-  return window.localStorage.getItem(TIME_DIMENSION_KEY) === "createdAt" ? "createdAt" : "modifiedAt";
+  return readPreferences().defaultTimeDimension;
 }
 
 function availabilityLabel(availability: DocumentSummary["availability"]) {
