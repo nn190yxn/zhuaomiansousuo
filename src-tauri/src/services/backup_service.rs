@@ -52,7 +52,7 @@ impl Default for BackupPreferences {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ScanSchedule {
     pub enabled: bool,
@@ -62,17 +62,6 @@ pub struct ScanSchedule {
     pub local_time: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interval_hours: Option<u8>,
-}
-
-impl Default for ScanSchedule {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            mode: None,
-            local_time: None,
-            interval_hours: None,
-        }
-    }
 }
 
 fn default_theme() -> String {
