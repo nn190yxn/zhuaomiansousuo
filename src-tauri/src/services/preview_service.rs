@@ -24,7 +24,8 @@ use crate::{
 
 use super::{ShellService, WindowsPreviewHost};
 
-const TEXT_LIMIT: u64 = 2 * 1024 * 1024;
+pub(crate) const COMPARABLE_TEXT_LIMIT: u64 = 2 * 1024 * 1024;
+const TEXT_LIMIT: u64 = COMPARABLE_TEXT_LIMIT;
 const IMAGE_LIMIT: u64 = 20 * 1024 * 1024;
 const PDF_LIMIT: u64 = 30 * 1024 * 1024;
 const OFFICE_LIMIT: u64 = 20 * 1024 * 1024;
@@ -216,6 +217,40 @@ fn load_preview(
         }
         _ => Ok(limited(PreviewLimitReason::UnsupportedFormat)),
     }
+}
+
+pub(crate) enum ComparableTextResult {
+    Text(String),
+    Limited(PreviewLimitReason),
+    NotText,
+}
+
+pub(crate) fn load_comparable_text(
+    path: &Path,
+    extension: &str,
+    size: u64,
+    document_id: &str,
+) -> Result<ComparableTextResult, DomainError> {
+    let content = match extension {
+        "txt" | "md" | "markdown" | "csv" | "json" | "yaml" | "yml" | "toml" => {
+            text_preview(path, size, document_id, false)?
+        }
+        "xml" => text_preview(path, size, document_id, true)?,
+        "eml" => email_preview(path, size, document_id)?,
+        _ => return Ok(ComparableTextResult::NotText),
+    };
+    Ok(match content {
+        PreviewContent::Text { text } => ComparableTextResult::Text(text),
+        PreviewContent::Office { sections } => ComparableTextResult::Text(
+            sections
+                .into_iter()
+                .map(|section| format!("{}\n{}", section.label, section.text))
+                .collect::<Vec<_>>()
+                .join("\n\n"),
+        ),
+        PreviewContent::Limited { reason } => ComparableTextResult::Limited(reason),
+        PreviewContent::Binary { .. } | PreviewContent::Native => ComparableTextResult::NotText,
+    })
 }
 
 fn text_preview(

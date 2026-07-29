@@ -1,6 +1,7 @@
 mod atomic_file;
 mod backup_service;
 mod batch_file_service;
+mod comparison_service;
 mod desktop_integration;
 mod grouping_service;
 mod name_normalizer;
@@ -22,6 +23,7 @@ pub use backup_service::{
     BackupExportResult, BackupPreferences, BackupRestoreResult, BackupService, ScanSchedule,
 };
 pub use batch_file_service::BatchFileService;
+pub use comparison_service::ComparisonService;
 pub use desktop_integration::{
     AutostartAdapter, NotificationAdapter, NotificationService, NotificationState, ShortcutAdapter,
     ShortcutRegistrationState, ShortcutRegistrationStatus, ShortcutService,

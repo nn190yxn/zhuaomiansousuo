@@ -5,6 +5,7 @@ export type ScanRunId = string;
 export type SuggestionId = string;
 export type ExtensionRuleId = string;
 export type PreviewSessionId = string;
+export type ComparisonSessionId = string;
 
 export interface BatchOperationSuccess {
   documentId: DocumentId;
@@ -127,6 +128,53 @@ export interface PreviewSession {
   extension: string;
   sizeBytes: number;
   content: PreviewContent;
+}
+
+export type ComparisonMetadataField =
+  | "fileName"
+  | "absolutePath"
+  | "sizeBytes"
+  | "createdAt"
+  | "modifiedAt"
+  | "versionLabel"
+  | "availability";
+
+export interface ComparisonDocumentMetadata {
+  documentId: DocumentId;
+  fileName: string;
+  absolutePath: string;
+  extension: string;
+  sizeBytes: number;
+  createdAt: string | null;
+  modifiedAt: string | null;
+  versionLabel: string | null;
+  availability: DocumentAvailability;
+}
+
+export type ComparisonDiffKind = "unchanged" | "added" | "removed";
+
+export interface ComparisonDiffFragment {
+  kind: ComparisonDiffKind;
+  lines: string[];
+}
+
+export type ComparisonLimitReason =
+  | "documentUnavailable"
+  | "fileTooLarge"
+  | "tooManyLines"
+  | "invalidContent";
+
+export type ComparisonContent =
+  | { type: "textDiff"; fragments: ComparisonDiffFragment[] }
+  | { type: "previewTargets" }
+  | { type: "limited"; reason: ComparisonLimitReason; restrictedDocumentIds: DocumentId[] };
+
+export interface ComparisonSession {
+  id: ComparisonSessionId;
+  left: ComparisonDocumentMetadata;
+  right: ComparisonDocumentMetadata;
+  metadataDifferences: ComparisonMetadataField[];
+  content: ComparisonContent;
 }
 
 export interface SearchQuery {

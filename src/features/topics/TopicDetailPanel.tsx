@@ -1,22 +1,25 @@
 import { save } from "@tauri-apps/plugin-dialog";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import type { BatchOperationFailure, DocumentSummary, SortField, TopicDetail } from "../../domain/models";
+import type { BatchOperationFailure, ComparisonSession, DocumentSummary, SortField, TopicDetail } from "../../domain/models";
 import { commandClient, RECYCLE_CONFIRMATION_TOKEN } from "../../lib/commandClient";
+import { ComparisonPanel } from "../comparison/ComparisonPanel";
 import { readPreferences, updatePreferences } from "../settings/productivityPreference";
 
 const CSV_FILTER = [{ name: "文档元数据", extensions: ["csv"] }];
 
 interface TopicDetailPanelProps {
   dismissConfirmationRevision?: number;
+  dismissComparisonRevision?: number;
   onConfirmationChange?: (open: boolean) => void;
+  onComparisonChange?: (open: boolean) => void;
   topicId: string;
   onTopicUpdated: () => void;
   onPreviewDocument?: (document?: DocumentSummary) => void;
   previewDocumentId?: string;
 }
 
-export function TopicDetailPanel({ dismissConfirmationRevision = 0, onConfirmationChange, topicId, onTopicUpdated, onPreviewDocument, previewDocumentId }: TopicDetailPanelProps) {
+export function TopicDetailPanel({ dismissConfirmationRevision = 0, dismissComparisonRevision = 0, onConfirmationChange, onComparisonChange, topicId, onTopicUpdated, onPreviewDocument, previewDocumentId }: TopicDetailPanelProps) {
   const [sortBy, setSortBy] = useState<SortField>(readTimeDimension);
   const [detail, setDetail] = useState<TopicDetail>();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -28,10 +31,18 @@ export function TopicDetailPanel({ dismissConfirmationRevision = 0, onConfirmati
   const [notice, setNotice] = useState<string>();
   const [batchFailures, setBatchFailures] = useState<BatchOperationFailure[]>([]);
   const [reloadToken, setReloadToken] = useState(0);
+  const [comparisonSession, setComparisonSession] = useState<ComparisonSession>();
+  const [comparisonLoading, setComparisonLoading] = useState(false);
+  const [comparisonError, setComparisonError] = useState<string>();
+  const comparisonSessionId = useRef<string | undefined>(undefined);
+  const comparisonDocumentIds = useRef<readonly [string, string] | undefined>(undefined);
+  const comparisonRequestRevision = useRef(0);
+  const comparisonPreviewDocumentId = useRef<string | undefined>(undefined);
 
   const sortDirection = sortBy === "fileName" ? "asc" : "desc";
 
   useEffect(() => {
+    closeComparison();
     setSelectedIds([]);
     setConfirmationIds([]);
     onConfirmationChange?.(false);
@@ -42,6 +53,20 @@ export function TopicDetailPanel({ dismissConfirmationRevision = 0, onConfirmati
   useEffect(() => {
     setConfirmationIds([]);
   }, [dismissConfirmationRevision]);
+
+  useEffect(() => {
+    if (dismissComparisonRevision > 0) closeComparison();
+  }, [dismissComparisonRevision]);
+
+  useEffect(() => () => {
+    comparisonRequestRevision.current += 1;
+    const sessionId = comparisonSessionId.current;
+    comparisonSessionId.current = undefined;
+    comparisonDocumentIds.current = undefined;
+    if (sessionId) void commandClient.closeComparisonSession(sessionId);
+    onComparisonChange?.(false);
+    if (comparisonPreviewDocumentId.current) onPreviewDocument?.(undefined);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -56,6 +81,8 @@ export function TopicDetailPanel({ dismissConfirmationRevision = 0, onConfirmati
           .filter((document) => document.availability === "available")
           .map((document) => document.id));
         setSelectedIds((current) => current.filter((id) => documentIds.has(id)));
+        const comparedIds = comparisonDocumentIds.current;
+        if (comparedIds && comparedIds.some((id) => !documentIds.has(id))) closeComparison();
         if (previewDocumentId && !availableIds.has(previewDocumentId)) onPreviewDocument?.(undefined);
       } else {
         setDetail(undefined);
@@ -79,6 +106,49 @@ export function TopicDetailPanel({ dismissConfirmationRevision = 0, onConfirmati
     setSelectedIds((current) => current.includes(documentId)
       ? current.filter((id) => id !== documentId)
       : [...current, documentId]);
+  }
+
+  async function openComparison() {
+    if (selectedIds.length !== 2) return;
+    const revision = comparisonRequestRevision.current + 1;
+    comparisonRequestRevision.current = revision;
+    const previousSessionId = comparisonSessionId.current;
+    comparisonSessionId.current = undefined;
+    if (previousSessionId) void commandClient.closeComparisonSession(previousSessionId);
+    setComparisonSession(undefined);
+    setComparisonError(undefined);
+    setComparisonLoading(true);
+    onComparisonChange?.(true);
+    const result = await commandClient.createComparisonSession(selectedIds[0], selectedIds[1]);
+    if (comparisonRequestRevision.current !== revision) {
+      if (result.ok) void commandClient.closeComparisonSession(result.data.id);
+      return;
+    }
+    setComparisonLoading(false);
+    if (result.ok) {
+      comparisonSessionId.current = result.data.id;
+      comparisonDocumentIds.current = [result.data.left.documentId, result.data.right.documentId];
+      setComparisonSession(result.data);
+    } else {
+      onComparisonChange?.(false);
+      setComparisonError("版本比较暂时无法创建，请确认选择来自同一主题。");
+    }
+  }
+
+  function closeComparison() {
+    comparisonRequestRevision.current += 1;
+    const sessionId = comparisonSessionId.current;
+    comparisonSessionId.current = undefined;
+    comparisonDocumentIds.current = undefined;
+    setComparisonSession(undefined);
+    setComparisonLoading(false);
+    setComparisonError(undefined);
+    onComparisonChange?.(false);
+    if (sessionId) void commandClient.closeComparisonSession(sessionId);
+    if (comparisonPreviewDocumentId.current) {
+      comparisonPreviewDocumentId.current = undefined;
+      onPreviewDocument?.(undefined);
+    }
   }
 
   async function runDocumentAction(action: "open" | "reveal", documentId: string) {
@@ -207,6 +277,12 @@ export function TopicDetailPanel({ dismissConfirmationRevision = 0, onConfirmati
   const availableDocuments = detail.documents.filter((document) => document.availability === "available");
   const selectedAvailableIds = selectedIds.filter((id) => availableDocuments.some((document) => document.id === id));
   const confirmationDocuments = detail.documents.filter((document) => confirmationIds.includes(document.id));
+  const comparisonDocuments = comparisonSession
+    ? [
+        detail.documents.find((document) => document.id === comparisonSession.left.documentId),
+        detail.documents.find((document) => document.id === comparisonSession.right.documentId),
+      ]
+    : [];
 
   return (
     <div className="topic-detail">
@@ -229,6 +305,7 @@ export function TopicDetailPanel({ dismissConfirmationRevision = 0, onConfirmati
       </header>
 
       {error && <div className="detail-feedback detail-error" role="alert">{error}</div>}
+      {comparisonError && <div className="detail-feedback detail-error" role="alert">{comparisonError}</div>}
       {notice && (
         <div className="detail-feedback detail-success" role="status">
           <span>{notice}</span>
@@ -261,6 +338,9 @@ export function TopicDetailPanel({ dismissConfirmationRevision = 0, onConfirmati
         <button disabled={selectedAvailableIds.length === 0 || busy} onClick={() => void copySelectedPaths(selectedAvailableIds)} type="button">复制路径</button>
         <button disabled={selectedAvailableIds.length === 0 || busy} onClick={() => requestBatchReveal(selectedAvailableIds)} type="button">批量定位</button>
         <button disabled={selectedIds.length === 0 || busy} onClick={() => void exportSelectedMetadata()} type="button">导出 CSV</button>
+        <button disabled={selectedIds.length !== 2 || comparisonLoading} onClick={() => void openComparison()} type="button">
+          {comparisonLoading ? "正在比较" : "比较版本"}
+        </button>
         <button disabled={selectedAvailableIds.length === 0 || busy} onClick={() => { setConfirmationKind("recycle"); setConfirmationIds(selectedAvailableIds); onConfirmationChange?.(true); }} type="button">移入回收站</button>
       </div>
 
@@ -303,6 +383,17 @@ export function TopicDetailPanel({ dismissConfirmationRevision = 0, onConfirmati
             </div>
           </section>
         </div>
+      )}
+      {comparisonSession && comparisonDocuments[0] && comparisonDocuments[1] && (
+        <ComparisonPanel
+          documents={[comparisonDocuments[0], comparisonDocuments[1]]}
+          onClose={closeComparison}
+          onPreviewDocument={(document) => {
+            comparisonPreviewDocumentId.current = document.id;
+            onPreviewDocument?.(document);
+          }}
+          session={comparisonSession}
+        />
       )}
     </div>
   );

@@ -21,6 +21,8 @@ vi.mock("../../lib/commandClient", async (importOriginal) => {
       exportDocumentMetadata: vi.fn(),
       recycleDocuments: vi.fn(),
       openRecycleBin: vi.fn(),
+      createComparisonSession: vi.fn(),
+      closeComparisonSession: vi.fn(),
     },
   };
 });
@@ -109,6 +111,38 @@ describe("TopicDetailPanel", () => {
       version: 3,
     });
     vi.mocked(commandClient.openRecycleBin).mockReset().mockResolvedValue(success);
+    vi.mocked(commandClient.createComparisonSession).mockReset().mockResolvedValue({
+      ok: true,
+      data: {
+        id: "comparison-1",
+        left: {
+          documentId: "document-modified",
+          fileName: "年度商业计划-v3.docx",
+          absolutePath: "D:\\归档\\年度商业计划-v3.docx",
+          extension: "docx",
+          sizeBytes: 1024,
+          createdAt: "2026-07-20T10:00:00.000Z",
+          modifiedAt: "2026-07-25T08:30:00.000Z",
+          versionLabel: "v3",
+          availability: "available",
+        },
+        right: {
+          documentId: "document-new",
+          fileName: "年度商业计划-v4.docx",
+          absolutePath: "C:\\资料\\年度商业计划-v4.docx",
+          extension: "docx",
+          sizeBytes: 2048,
+          createdAt: "2026-07-24T10:00:00.000Z",
+          modifiedAt: "2026-07-23T10:00:00.000Z",
+          versionLabel: "v4",
+          availability: "available",
+        },
+        metadataDifferences: ["fileName", "absolutePath", "sizeBytes", "createdAt", "modifiedAt", "versionLabel"],
+        content: { type: "previewTargets" },
+      },
+      version: 3,
+    });
+    vi.mocked(commandClient.closeComparisonSession).mockReset().mockResolvedValue(success);
     vi.mocked(save).mockReset().mockResolvedValue(null);
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
@@ -194,6 +228,42 @@ describe("TopicDetailPanel", () => {
     fireEvent.click(within(newRow!).getByRole("button", { name: "预览" }));
     expect(onPreviewDocument).toHaveBeenCalledWith(detail.newestCreatedDocument);
     expect(screen.getByRole("toolbar", { name: "版本批量操作" })).toHaveTextContent("已选择 0 / 3");
+  });
+
+  it("enables comparison for exactly two selected versions and releases the session", async () => {
+    const onComparisonChange = vi.fn();
+    render(
+      <TopicDetailPanel
+        onComparisonChange={onComparisonChange}
+        onTopicUpdated={vi.fn()}
+        topicId="topic-1"
+      />,
+    );
+    await screen.findByRole("heading", { name: "年度商业计划" });
+    const compareButton = screen.getByRole("button", { name: "比较版本" });
+    expect(compareButton).toBeDisabled();
+
+    fireEvent.click(screen.getByLabelText("选择 年度商业计划-v3.docx"));
+    expect(compareButton).toBeDisabled();
+    fireEvent.click(screen.getByLabelText("选择 年度商业计划-v4.docx"));
+    expect(compareButton).toBeEnabled();
+    fireEvent.click(compareButton);
+
+    expect(await screen.findByRole("dialog", { name: "版本比较" })).toBeInTheDocument();
+    expect(commandClient.createComparisonSession).toHaveBeenCalledWith("document-modified", "document-new");
+    expect(onComparisonChange).toHaveBeenLastCalledWith(true);
+    fireEvent.click(screen.getByRole("button", { name: "关闭比较" }));
+    await waitFor(() => expect(commandClient.closeComparisonSession).toHaveBeenCalledWith("comparison-1"));
+    expect(onComparisonChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it("keeps unavailable metadata eligible for comparison", async () => {
+    render(<TopicDetailPanel onTopicUpdated={vi.fn()} topicId="topic-1" />);
+    await screen.findByRole("heading", { name: "年度商业计划" });
+
+    fireEvent.click(screen.getByLabelText("选择 年度商业计划-v4.docx"));
+    fireEvent.click(screen.getByLabelText("选择 年度商业计划-v2.docx"));
+    expect(screen.getByRole("button", { name: "比较版本" })).toBeEnabled();
   });
 
   it("keeps the confirmation visible and reports a recycle failure", async () => {

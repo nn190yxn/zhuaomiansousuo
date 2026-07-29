@@ -7,6 +7,7 @@ pub type ScanRunId = String;
 pub type SuggestionId = String;
 pub type ExtensionRuleId = String;
 pub type PreviewSessionId = String;
+pub type ComparisonSessionId = String;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -206,6 +207,79 @@ pub struct PreviewSection {
 pub enum PreviewLimitReason {
     UnsupportedFormat,
     FileTooLarge,
+    InvalidContent,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComparisonSession {
+    pub id: ComparisonSessionId,
+    pub left: ComparisonDocumentMetadata,
+    pub right: ComparisonDocumentMetadata,
+    pub metadata_differences: Vec<ComparisonMetadataField>,
+    pub content: ComparisonContent,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComparisonDocumentMetadata {
+    pub document_id: DocumentId,
+    pub file_name: String,
+    pub absolute_path: String,
+    pub extension: String,
+    pub size_bytes: u64,
+    pub created_at: Option<String>,
+    pub modified_at: Option<String>,
+    pub version_label: Option<String>,
+    pub availability: DocumentAvailability,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ComparisonMetadataField {
+    FileName,
+    AbsolutePath,
+    SizeBytes,
+    CreatedAt,
+    ModifiedAt,
+    VersionLabel,
+    Availability,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum ComparisonContent {
+    TextDiff {
+        fragments: Vec<ComparisonDiffFragment>,
+    },
+    PreviewTargets,
+    Limited {
+        reason: ComparisonLimitReason,
+        restricted_document_ids: Vec<DocumentId>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComparisonDiffFragment {
+    pub kind: ComparisonDiffKind,
+    pub lines: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ComparisonDiffKind {
+    Unchanged,
+    Added,
+    Removed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ComparisonLimitReason {
+    DocumentUnavailable,
+    FileTooLarge,
+    TooManyLines,
     InvalidContent,
 }
 
@@ -411,6 +485,27 @@ mod tests {
         let value = serde_json::to_value(query).unwrap();
         assert_eq!(value["sortBy"], "modifiedAt");
         assert_eq!(value["pageSize"], 50);
+    }
+
+    #[test]
+    fn comparison_metadata_serializes_nullable_fields_explicitly() {
+        let value = serde_json::to_value(ComparisonDocumentMetadata {
+            document_id: "document-a".into(),
+            file_name: "Version.txt".into(),
+            absolute_path: "C:\\Files\\Version.txt".into(),
+            extension: "txt".into(),
+            size_bytes: 12,
+            created_at: None,
+            modified_at: None,
+            version_label: None,
+            availability: DocumentAvailability::Available,
+        })
+        .unwrap();
+        assert_eq!(value["documentId"], "document-a");
+        assert!(value["createdAt"].is_null());
+        assert!(value["modifiedAt"].is_null());
+        assert!(value["versionLabel"].is_null());
+        assert_eq!(value["availability"], "available");
     }
 
     #[test]

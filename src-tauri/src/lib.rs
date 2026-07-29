@@ -33,6 +33,7 @@ fn run_desktop() -> Result<(), String> {
     let scan_coordinator = services::ScanCoordinator::new(database.clone());
     let watch_service = services::WatchService::new(scan_coordinator.clone());
     let preview_service = services::PreviewService::new(database.clone());
+    let comparison_service = services::ComparisonService::new(database.clone());
     let recycle_service = Arc::new(services::RecycleBinService::new(database));
     let tray_service = services::TrayService::new();
 
@@ -40,6 +41,7 @@ fn run_desktop() -> Result<(), String> {
         .manage(scan_coordinator)
         .manage(watch_service)
         .manage(preview_service)
+        .manage(comparison_service)
         .manage(recycle_service)
         .manage(tray_service)
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -115,6 +117,8 @@ fn run_desktop() -> Result<(), String> {
             commands::batch::batch_copy_paths,
             commands::batch::batch_reveal_documents,
             commands::batch::export_document_metadata,
+            commands::comparison::create_comparison_session,
+            commands::comparison::close_comparison_session,
             commands::backup::export_index_backup,
             commands::backup::restore_index_backup,
             commands::desktop::get_shortcut_state,
@@ -169,6 +173,7 @@ fn shutdown_desktop(app: &tauri::AppHandle) {
     let tray = app.state::<Arc<services::TrayService>>();
     tray.request_exit();
     app.state::<Arc<services::ScanScheduler>>().shutdown();
+    let _ = app.state::<Arc<services::ComparisonService>>().shutdown();
     let _ = app.state::<Arc<services::PreviewService>>().shutdown();
     let _ = app.state::<Arc<services::WatchService>>().shutdown();
     tray.shutdown(app);

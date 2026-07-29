@@ -1,5 +1,6 @@
 import type {
   BatchOperationResult,
+  ComparisonSession,
   DocumentId,
   DroppedSourcePathFilter,
   ExtensionRule,
@@ -99,6 +100,8 @@ export interface CommandContract {
   create_preview_session: { args: { documentId: DocumentId; viewport: PreviewViewport }; output: PreviewSession };
   resize_preview_session: { args: { sessionId: string; viewport: PreviewViewport }; output: null };
   close_preview_session: { args: { sessionId: string }; output: null };
+  create_comparison_session: { args: { leftDocumentId: DocumentId; rightDocumentId: DocumentId }; output: ComparisonSession };
+  close_comparison_session: { args: { sessionId: string }; output: null };
   recycle_documents: { args: { documentIds: DocumentId[]; confirmationToken: string }; output: RecycleResult };
   open_recycle_bin: { args: undefined; output: null };
   rename_topic: { args: { topicId: TopicId; displayName: string }; output: TopicDetail };

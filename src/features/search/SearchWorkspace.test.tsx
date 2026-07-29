@@ -15,6 +15,8 @@ vi.mock("../../lib/commandClient", () => ({
     createPreviewSession: vi.fn(),
     resizePreviewSession: vi.fn(),
     closePreviewSession: vi.fn(),
+    createComparisonSession: vi.fn(),
+    closeComparisonSession: vi.fn(),
   },
 }));
 
@@ -127,6 +129,38 @@ describe("SearchWorkspace", () => {
     });
     vi.mocked(commandClient.resizePreviewSession).mockReset().mockResolvedValue({ ok: true, data: null, version: 3 });
     vi.mocked(commandClient.closePreviewSession).mockReset().mockResolvedValue({ ok: true, data: null, version: 3 });
+    vi.mocked(commandClient.createComparisonSession).mockReset().mockResolvedValue({
+      ok: true,
+      data: {
+        id: "comparison-1",
+        left: {
+          documentId: "document-modified",
+          fileName: "年度商业计划-v3.docx",
+          absolutePath: "D:\\归档\\年度商业计划-v3.docx",
+          extension: "docx",
+          sizeBytes: 1024,
+          createdAt: "2026-07-20T10:00:00.000Z",
+          modifiedAt: "2026-07-25T08:30:00.000Z",
+          versionLabel: null,
+          availability: "available",
+        },
+        right: {
+          documentId: "document-new",
+          fileName: "年度商业计划-v4.docx",
+          absolutePath: "C:\\资料\\年度商业计划-v4.docx",
+          extension: "docx",
+          sizeBytes: 2048,
+          createdAt: "2026-07-24T10:00:00.000Z",
+          modifiedAt: "2026-07-23T10:00:00.000Z",
+          versionLabel: null,
+          availability: "available",
+        },
+        metadataDifferences: ["fileName", "absolutePath", "sizeBytes", "createdAt", "modifiedAt"],
+        content: { type: "previewTargets" },
+      },
+      version: 3,
+    });
+    vi.mocked(commandClient.closeComparisonSession).mockReset().mockResolvedValue({ ok: true, data: null, version: 3 });
   });
 
   it("queries metadata filters and renders dual-time topic summaries", async () => {
@@ -368,6 +402,22 @@ describe("SearchWorkspace", () => {
 
     act(() => expect(ref.current?.handleEscape()).toBe(true));
     expect(searchInput).toHaveValue("");
+  });
+
+  it("closes an active comparison session with Escape", async () => {
+    const ref = createRef<SearchWorkspaceHandle>();
+    render(<SearchWorkspace ref={ref} />);
+    fireEvent.click(await screen.findByRole("button", { name: /年度商业计划/ }));
+    await screen.findByRole("heading", { name: "年度商业计划" });
+    fireEvent.click(screen.getByLabelText("选择 年度商业计划-v3.docx"));
+    fireEvent.click(screen.getByLabelText("选择 年度商业计划-v4.docx"));
+    fireEvent.click(screen.getByRole("button", { name: "比较版本" }));
+    expect(await screen.findByRole("dialog", { name: "版本比较" })).toBeInTheDocument();
+
+    act(() => expect(ref.current?.handleEscape()).toBe(true));
+    await waitFor(() => expect(commandClient.closeComparisonSession).toHaveBeenCalledWith("comparison-1"));
+    expect(screen.queryByRole("dialog", { name: "版本比较" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "年度商业计划" })).toBeInTheDocument();
   });
 
   it("records successful searches and restores or clears recent queries", async () => {

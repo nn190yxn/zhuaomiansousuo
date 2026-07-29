@@ -181,6 +181,8 @@ describe("commandClient", () => {
     await commandClient.createPreviewSession("document-1", viewport);
     await commandClient.resizePreviewSession("preview-1", viewport);
     await commandClient.closePreviewSession("preview-1");
+    await commandClient.createComparisonSession("document-1", "document-2");
+    await commandClient.closeComparisonSession("comparison-1");
     await commandClient.recycleDocuments(["document-1", "document-2"], "confirmed");
     await commandClient.openRecycleBin();
 
@@ -195,10 +197,17 @@ describe("commandClient", () => {
     expect(invoke).toHaveBeenNthCalledWith(3, "close_preview_session", {
       sessionId: "preview-1",
     });
-    expect(invoke).toHaveBeenNthCalledWith(4, "recycle_documents", {
+    expect(invoke).toHaveBeenNthCalledWith(4, "create_comparison_session", {
+      leftDocumentId: "document-1",
+      rightDocumentId: "document-2",
+    });
+    expect(invoke).toHaveBeenNthCalledWith(5, "close_comparison_session", {
+      sessionId: "comparison-1",
+    });
+    expect(invoke).toHaveBeenNthCalledWith(6, "recycle_documents", {
       documentIds: ["document-1", "document-2"],
       confirmationToken: "confirmed",
     });
-    expect(invoke).toHaveBeenNthCalledWith(5, "open_recycle_bin", undefined);
+    expect(invoke).toHaveBeenNthCalledWith(7, "open_recycle_bin", undefined);
   });
 });

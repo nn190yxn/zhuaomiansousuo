@@ -90,6 +90,10 @@ export const commandClient = {
   ) => invokeCommand("resize_preview_session", { sessionId, viewport }),
   closePreviewSession: (sessionId: string) =>
     invokeCommand("close_preview_session", { sessionId }),
+  createComparisonSession: (leftDocumentId: string, rightDocumentId: string) =>
+    invokeCommand("create_comparison_session", { leftDocumentId, rightDocumentId }),
+  closeComparisonSession: (sessionId: string) =>
+    invokeCommand("close_comparison_session", { sessionId }),
   recycleDocuments: (documentIds: string[], confirmationToken: string) =>
     invokeCommand("recycle_documents", { documentIds, confirmationToken }),
   openRecycleBin: () => invokeCommand("open_recycle_bin"),

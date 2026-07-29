@@ -53,6 +53,8 @@ export const SearchWorkspace = forwardRef<SearchWorkspaceHandle, SearchWorkspace
   const [searchRevision, setSearchRevision] = useState(0);
   const [confirmationOpen, setConfirmationOpen] = useState(false);
   const [dismissConfirmationRevision, setDismissConfirmationRevision] = useState(0);
+  const [comparisonOpen, setComparisonOpen] = useState(false);
+  const [dismissComparisonRevision, setDismissComparisonRevision] = useState(0);
   const [searchHistory, setSearchHistory] = useState(readSearchHistory);
   const [historyOpen, setHistoryOpen] = useState(false);
 
@@ -128,6 +130,11 @@ export const SearchWorkspace = forwardRef<SearchWorkspaceHandle, SearchWorkspace
       if (confirmationOpen) {
         setConfirmationOpen(false);
         setDismissConfirmationRevision((current) => current + 1);
+        return true;
+      }
+      if (comparisonOpen) {
+        setComparisonOpen(false);
+        setDismissComparisonRevision((current) => current + 1);
         return true;
       }
       if (selectedTopicId) {
@@ -335,7 +342,9 @@ export const SearchWorkspace = forwardRef<SearchWorkspaceHandle, SearchWorkspace
                 <div className="topic-detail-shell">
                   <TopicDetailPanel
                     dismissConfirmationRevision={dismissConfirmationRevision}
+                    dismissComparisonRevision={dismissComparisonRevision}
                     onConfirmationChange={setConfirmationOpen}
+                    onComparisonChange={setComparisonOpen}
                     onPreviewDocument={(document) => {
                       setPreviewDocument(document);
                       if (document) setPreviewMode((mode) => mode === "collapsed" ? "normal" : mode);
