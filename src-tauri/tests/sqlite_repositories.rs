@@ -427,17 +427,17 @@ fn scan_progress_errors_and_extension_rules_round_trip() {
     let extensions = ExtensionRuleRepository::new(&database);
     extensions
         .upsert(&ExtensionRuleRecord {
-            id: "custom-odt".into(),
-            extension: "odt".into(),
+            id: "custom-log".into(),
+            extension: "log".into(),
             built_in: false,
             enabled: true,
         })
         .unwrap();
     let rules = extensions.list().unwrap();
-    assert_eq!(rules.len(), 13);
+    assert_eq!(rules.len(), 23);
     assert!(rules
         .iter()
-        .any(|rule| rule.extension == "odt" && rule.enabled));
+        .any(|rule| rule.extension == "log" && rule.enabled));
 }
 
 #[test]
