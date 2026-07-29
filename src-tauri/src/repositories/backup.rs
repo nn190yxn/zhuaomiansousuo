@@ -172,6 +172,7 @@ impl<'a> BackupRepository<'a> {
                     params![rule.id, rule.extension, rule.built_in, rule.enabled],
                 )?;
             }
+            super::extensions::ensure_builtin_defaults(transaction)?;
             for topic in &data.topics {
                 refresh_topic_aggregate(transaction, &topic.id)?;
             }

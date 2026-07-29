@@ -94,7 +94,7 @@ fn migrations_are_idempotent_and_configure_sqlite() {
     let path = directory.path().join("index.sqlite3");
     {
         let database = Database::open(&path).expect("first database open should migrate");
-        assert_eq!(database.migration_count().unwrap(), 4);
+        assert_eq!(database.migration_count().unwrap(), 5);
         database
             .read(|connection| {
                 let foreign_keys: i64 =
@@ -113,7 +113,7 @@ fn migrations_are_idempotent_and_configure_sqlite() {
                 )?;
                 assert_eq!(foreign_keys, 1);
                 assert_eq!(journal_mode, "wal");
-                assert_eq!(extension_count, 12);
+                assert_eq!(extension_count, 22);
                 assert_eq!(fts_table_count, 1);
                 Ok(())
             })
@@ -121,7 +121,7 @@ fn migrations_are_idempotent_and_configure_sqlite() {
     }
 
     let database = Database::open(&path).expect("reopening should preserve migration state");
-    assert_eq!(database.migration_count().unwrap(), 4);
+    assert_eq!(database.migration_count().unwrap(), 5);
 }
 
 #[test]

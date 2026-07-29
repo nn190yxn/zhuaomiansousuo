@@ -31,6 +31,11 @@ const MIGRATIONS: &[Migration] = &[
         name: "file_identity_lookup",
         sql: include_str!("../migrations/0004_file_identity_lookup.sql"),
     },
+    Migration {
+        version: 5,
+        name: "extended_default_extensions",
+        sql: include_str!("../migrations/0005_extended_default_extensions.sql"),
+    },
 ];
 
 pub struct Database {

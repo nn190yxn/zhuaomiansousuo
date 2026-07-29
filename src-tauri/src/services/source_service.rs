@@ -348,8 +348,13 @@ mod tests {
         let database = Database::open_in_memory().unwrap();
         let rules = SourceService::new(&database).list_extensions().unwrap();
 
-        assert_eq!(rules.len(), 12);
+        assert_eq!(rules.len(), 22);
         assert!(rules.iter().all(|rule| rule.built_in && rule.enabled));
+        for extension in [
+            "odt", "ods", "odp", "epub", "eml", "svg", "xml", "yaml", "yml", "toml",
+        ] {
+            assert!(rules.iter().any(|rule| rule.extension == extension));
+        }
     }
 
     #[test]

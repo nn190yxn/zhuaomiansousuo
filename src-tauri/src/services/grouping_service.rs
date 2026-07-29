@@ -355,10 +355,13 @@ fn edit_similarity(left: &str, right: &str) -> f64 {
 
 fn extension_family(extension: &str) -> &'static str {
     match extension {
-        "doc" | "docx" | "rtf" | "txt" | "md" | "pdf" => "document",
-        "xls" | "xlsx" | "csv" => "spreadsheet",
-        "ppt" | "pptx" => "presentation",
-        "json" => "data",
+        "doc" | "docx" | "rtf" | "txt" | "md" | "pdf" | "odt" => "document",
+        "xls" | "xlsx" | "csv" | "ods" => "spreadsheet",
+        "ppt" | "pptx" | "odp" => "presentation",
+        "epub" => "ebook",
+        "eml" => "email",
+        "svg" => "image",
+        "json" | "xml" | "yaml" | "yml" | "toml" => "data",
         _ => "other",
     }
 }
@@ -466,5 +469,17 @@ mod tests {
             .unwrap();
 
         assert_eq!(decision, GroupingDecision::Independent);
+    }
+
+    #[test]
+    fn maps_extended_formats_to_stable_file_families() {
+        assert_eq!(extension_family("odt"), extension_family("docx"));
+        assert_eq!(extension_family("ods"), extension_family("xlsx"));
+        assert_eq!(extension_family("odp"), extension_family("pptx"));
+        assert_eq!(extension_family("xml"), extension_family("json"));
+        assert_eq!(extension_family("yaml"), extension_family("toml"));
+        assert_eq!(extension_family("epub"), "ebook");
+        assert_eq!(extension_family("eml"), "email");
+        assert_eq!(extension_family("svg"), "image");
     }
 }

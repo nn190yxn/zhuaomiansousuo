@@ -1,10 +1,27 @@
 use std::collections::BTreeSet;
 
-use rusqlite::params;
+use rusqlite::{params, Transaction};
 
 use crate::{database::Database, domain::error::DomainError};
 
 use super::ExtensionRuleRecord;
+
+const BUILTIN_EXTENSIONS: &[&str] = &[
+    "doc", "docx", "xls", "xlsx", "ppt", "pptx", "pdf", "rtf", "txt", "md", "csv", "json", "odt",
+    "ods", "odp", "epub", "eml", "svg", "xml", "yaml", "yml", "toml",
+];
+
+pub(super) fn ensure_builtin_defaults(transaction: &Transaction<'_>) -> rusqlite::Result<()> {
+    for extension in BUILTIN_EXTENSIONS {
+        transaction.execute(
+            "INSERT INTO extension_rules(id, extension, built_in, enabled)
+             VALUES (?1, ?2, 1, 1)
+             ON CONFLICT DO NOTHING",
+            params![format!("builtin-{extension}"), extension],
+        )?;
+    }
+    Ok(())
+}
 
 pub struct ExtensionRuleRepository<'a> {
     database: &'a Database,

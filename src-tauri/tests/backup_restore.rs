@@ -228,10 +228,15 @@ fn complete_round_trip_uses_a_metadata_whitelist_and_rebuilds_derived_indexes() 
                     [],
                     |row| row.get::<_, i64>(0),
                 )?,
+                connection.query_row(
+                    "SELECT COUNT(*) FROM extension_rules WHERE extension IN ('odt', 'ods', 'odp', 'epub', 'eml', 'svg', 'xml', 'yaml', 'yml', 'toml') AND built_in = 1 AND enabled = 1",
+                    [],
+                    |row| row.get::<_, i64>(0),
+                )?,
             ))
         })
         .unwrap();
-    assert_eq!(counts, (1, 1));
+    assert_eq!(counts, (1, 1, 10));
 }
 
 #[test]

@@ -1,6 +1,8 @@
 use std::{
+    collections::{BTreeMap, BTreeSet},
     fs::File,
     io::{Read, Seek},
+    path::{Component, Path},
     sync::{Arc, Mutex},
 };
 
@@ -29,6 +31,9 @@ const OFFICE_LIMIT: u64 = 20 * 1024 * 1024;
 const OFFICE_ENTRY_LIMIT: u64 = 4 * 1024 * 1024;
 const OFFICE_TOTAL_LIMIT: usize = 8 * 1024 * 1024;
 const OFFICE_ARCHIVE_ENTRY_LIMIT: usize = 2048;
+const EMAIL_HEADER_LIMIT: usize = 64 * 1024;
+const EMAIL_PART_LIMIT: usize = 128;
+const EMAIL_NESTING_LIMIT: usize = 4;
 
 pub struct PreviewService {
     database: Arc<Database>,
@@ -191,30 +196,56 @@ fn load_preview(
     document_id: &str,
 ) -> Result<PreviewContent, DomainError> {
     match extension {
-        "txt" | "md" | "markdown" | "csv" | "json" => {
-            if size > TEXT_LIMIT {
-                return Ok(limited(PreviewLimitReason::FileTooLarge));
-            }
-            let bytes = read_file_limited(path, TEXT_LIMIT, document_id)?;
-            let text = match String::from_utf8(bytes) {
-                Ok(text) => text.trim_start_matches('\u{feff}').to_owned(),
-                Err(_) => return Ok(limited(PreviewLimitReason::InvalidContent)),
-            };
-            Ok(PreviewContent::Text { text })
+        "txt" | "md" | "markdown" | "csv" | "json" | "yaml" | "yml" | "toml" => {
+            text_preview(path, size, document_id, false)
         }
+        "xml" => text_preview(path, size, document_id, true),
+        "svg" => svg_preview(path, size, document_id),
+        "eml" => email_preview(path, size, document_id),
         "pdf" => binary_preview(path, size, PDF_LIMIT, "application/pdf", document_id),
         "png" => binary_preview(path, size, IMAGE_LIMIT, "image/png", document_id),
         "jpg" | "jpeg" => binary_preview(path, size, IMAGE_LIMIT, "image/jpeg", document_id),
         "gif" => binary_preview(path, size, IMAGE_LIMIT, "image/gif", document_id),
         "webp" => binary_preview(path, size, IMAGE_LIMIT, "image/webp", document_id),
         "bmp" => binary_preview(path, size, IMAGE_LIMIT, "image/bmp", document_id),
-        "docx" | "xlsx" | "pptx" => {
+        "docx" | "xlsx" | "pptx" | "odt" | "ods" | "odp" | "epub" => {
             if size > OFFICE_LIMIT {
                 return Ok(limited(PreviewLimitReason::FileTooLarge));
             }
             Ok(office_preview(path, extension))
         }
         _ => Ok(limited(PreviewLimitReason::UnsupportedFormat)),
+    }
+}
+
+fn text_preview(
+    path: &Path,
+    size: u64,
+    document_id: &str,
+    validate: bool,
+) -> Result<PreviewContent, DomainError> {
+    if size > TEXT_LIMIT {
+        return Ok(limited(PreviewLimitReason::FileTooLarge));
+    }
+    let bytes = read_file_limited(path, TEXT_LIMIT, document_id)?;
+    let text = match String::from_utf8(bytes) {
+        Ok(text) => text.trim_start_matches('\u{feff}').to_owned(),
+        Err(_) => return Ok(limited(PreviewLimitReason::InvalidContent)),
+    };
+    if validate && validate_xml(&text, false).is_err() {
+        return Ok(limited(PreviewLimitReason::InvalidContent));
+    }
+    Ok(PreviewContent::Text { text })
+}
+
+fn svg_preview(path: &Path, size: u64, document_id: &str) -> Result<PreviewContent, DomainError> {
+    let content = text_preview(path, size, document_id, false)?;
+    match content {
+        PreviewContent::Text { text } if validate_xml(&text, true).is_ok() => {
+            Ok(PreviewContent::Text { text })
+        }
+        PreviewContent::Text { .. } => Ok(limited(PreviewLimitReason::InvalidContent)),
+        limited => Ok(limited),
     }
 }
 
@@ -260,10 +291,13 @@ fn office_preview(path: &std::path::Path, extension: &str) -> PreviewContent {
             if archive.len() > OFFICE_ARCHIVE_ENTRY_LIMIT {
                 return Err(OfficeReadError::TooLarge);
             }
+            validate_archive_entries(&mut archive)?;
             match extension {
                 "docx" => read_docx(&mut archive),
                 "xlsx" => read_xlsx(&mut archive),
                 "pptx" => read_pptx(&mut archive),
+                "odt" | "ods" | "odp" => read_odf(&mut archive, extension),
+                "epub" => read_epub(&mut archive),
                 _ => Err(OfficeReadError::Invalid),
             }
         });
@@ -272,6 +306,151 @@ fn office_preview(path: &std::path::Path, extension: &str) -> PreviewContent {
         Ok(_) | Err(OfficeReadError::Invalid) => limited(PreviewLimitReason::InvalidContent),
         Err(OfficeReadError::TooLarge) => limited(PreviewLimitReason::FileTooLarge),
     }
+}
+
+fn validate_archive_entries<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+) -> Result<(), OfficeReadError> {
+    let mut names = BTreeSet::new();
+    for index in 0..archive.len() {
+        let entry = archive
+            .by_index(index)
+            .map_err(|_| OfficeReadError::Invalid)?;
+        let name = entry.name();
+        if !safe_archive_path(name) || !names.insert(name.to_owned()) {
+            return Err(OfficeReadError::Invalid);
+        }
+    }
+    Ok(())
+}
+
+fn safe_archive_path(value: &str) -> bool {
+    if value.is_empty() || value.starts_with('/') || value.contains(['\\', ':']) {
+        return false;
+    }
+    Path::new(value)
+        .components()
+        .all(|component| matches!(component, Component::Normal(_) | Component::CurDir))
+}
+
+fn read_odf<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    extension: &str,
+) -> Result<Vec<PreviewSection>, OfficeReadError> {
+    let mut budget = OFFICE_TOTAL_LIMIT as u64;
+    let xml =
+        read_zip_text(archive, "content.xml", &mut budget)?.ok_or(OfficeReadError::Invalid)?;
+    match extension {
+        "odt" => {
+            let text = extract_markup_text(&xml)?;
+            ensure_office_total(text.len())?;
+            Ok(vec![PreviewSection {
+                label: "Document".into(),
+                text,
+            }])
+        }
+        "ods" => extract_container_sections(&xml, b"table", "Sheet"),
+        "odp" => extract_container_sections(&xml, b"page", "Slide"),
+        _ => Err(OfficeReadError::Invalid),
+    }
+}
+
+fn read_epub<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+) -> Result<Vec<PreviewSection>, OfficeReadError> {
+    let mut budget = OFFICE_TOTAL_LIMIT as u64;
+    let container = read_zip_text(archive, "META-INF/container.xml", &mut budget)?
+        .ok_or(OfficeReadError::Invalid)?;
+    let package_path = xml_attribute(&container, b"rootfile", b"full-path")?
+        .filter(|path| safe_archive_path(path))
+        .ok_or(OfficeReadError::Invalid)?;
+    let package =
+        read_zip_text(archive, &package_path, &mut budget)?.ok_or(OfficeReadError::Invalid)?;
+    let (manifest, spine) = epub_package(&package)?;
+    let base = Path::new(&package_path)
+        .parent()
+        .unwrap_or_else(|| Path::new(""));
+    let mut sections = Vec::new();
+    let mut total = 0;
+    for id in spine {
+        let Some((href, media_type)) = manifest.get(&id) else {
+            return Err(OfficeReadError::Invalid);
+        };
+        if media_type != "application/xhtml+xml" && media_type != "text/html" {
+            continue;
+        }
+        let entry_path = resolve_archive_path(base, href).ok_or(OfficeReadError::Invalid)?;
+        let markup =
+            read_zip_text(archive, &entry_path, &mut budget)?.ok_or(OfficeReadError::Invalid)?;
+        let text = extract_markup_text(&markup)?;
+        total += text.len();
+        ensure_office_total(total)?;
+        sections.push(PreviewSection {
+            label: format!("Chapter {}", sections.len() + 1),
+            text,
+        });
+    }
+    Ok(sections)
+}
+
+fn resolve_archive_path(base: &Path, href: &str) -> Option<String> {
+    let href = href.split(['#', '?']).next().unwrap_or_default();
+    if href.is_empty() || is_external_reference(href) {
+        return None;
+    }
+    let path = base.join(href);
+    let value = path.to_string_lossy().replace('\\', "/");
+    safe_archive_path(&value).then_some(value)
+}
+
+fn epub_package(
+    xml: &str,
+) -> Result<(BTreeMap<String, (String, String)>, Vec<String>), OfficeReadError> {
+    validate_xml(xml, false)?;
+    let mut reader = Reader::from_str(xml);
+    reader.config_mut().trim_text(true);
+    let mut manifest = BTreeMap::new();
+    let mut spine = Vec::new();
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(event) | Event::Empty(event))
+                if local_name(event.name().as_ref()) == b"item" =>
+            {
+                let attributes = xml_attributes(&event)?;
+                let id = attributes
+                    .get("id")
+                    .cloned()
+                    .ok_or(OfficeReadError::Invalid)?;
+                let href = attributes
+                    .get("href")
+                    .cloned()
+                    .ok_or(OfficeReadError::Invalid)?;
+                let media_type = attributes.get("media-type").cloned().unwrap_or_default();
+                if manifest.insert(id, (href, media_type)).is_some() {
+                    return Err(OfficeReadError::Invalid);
+                }
+            }
+            Ok(Event::Start(event) | Event::Empty(event))
+                if local_name(event.name().as_ref()) == b"itemref" =>
+            {
+                let attributes = xml_attributes(&event)?;
+                spine.push(
+                    attributes
+                        .get("idref")
+                        .cloned()
+                        .ok_or(OfficeReadError::Invalid)?,
+                );
+            }
+            Ok(Event::DocType(_) | Event::PI(_)) => return Err(OfficeReadError::Invalid),
+            Ok(Event::Eof) => break,
+            Ok(_) => {}
+            Err(_) => return Err(OfficeReadError::Invalid),
+        }
+    }
+    if manifest.is_empty() || spine.is_empty() {
+        return Err(OfficeReadError::Invalid);
+    }
+    Ok((manifest, spine))
 }
 
 fn read_docx<R: Read + Seek>(
@@ -385,6 +564,283 @@ fn read_zip_text<R: Read + Seek>(
     String::from_utf8(bytes)
         .map(Some)
         .map_err(|_| OfficeReadError::Invalid)
+}
+
+fn local_name(name: &[u8]) -> &[u8] {
+    name.rsplit(|byte| *byte == b':').next().unwrap_or(name)
+}
+
+fn xml_attributes(
+    event: &quick_xml::events::BytesStart<'_>,
+) -> Result<BTreeMap<String, String>, OfficeReadError> {
+    let mut values = BTreeMap::new();
+    for attribute in event.attributes() {
+        let attribute = attribute.map_err(|_| OfficeReadError::Invalid)?;
+        let key = std::str::from_utf8(local_name(attribute.key.as_ref()))
+            .map_err(|_| OfficeReadError::Invalid)?
+            .to_ascii_lowercase();
+        let value = std::str::from_utf8(attribute.value.as_ref())
+            .map_err(|_| OfficeReadError::Invalid)?
+            .to_owned();
+        values.insert(key, value);
+    }
+    Ok(values)
+}
+
+fn xml_attribute(
+    xml: &str,
+    element: &[u8],
+    attribute: &[u8],
+) -> Result<Option<String>, OfficeReadError> {
+    validate_xml(xml, false)?;
+    let mut reader = Reader::from_str(xml);
+    reader.config_mut().trim_text(true);
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(event) | Event::Empty(event))
+                if local_name(event.name().as_ref()) == element =>
+            {
+                return Ok(xml_attributes(&event)?.remove(
+                    std::str::from_utf8(attribute).map_err(|_| OfficeReadError::Invalid)?,
+                ));
+            }
+            Ok(Event::Eof) => return Ok(None),
+            Ok(_) => {}
+            Err(_) => return Err(OfficeReadError::Invalid),
+        }
+    }
+}
+
+fn validate_xml(xml: &str, svg: bool) -> Result<(), OfficeReadError> {
+    let mut reader = Reader::from_str(xml);
+    reader.config_mut().trim_text(false);
+    let mut depth = 0usize;
+    let mut roots = 0usize;
+    let mut style_depth = None;
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(event)) => {
+                if depth == 0 {
+                    roots += 1;
+                    if svg && !local_name(event.name().as_ref()).eq_ignore_ascii_case(b"svg") {
+                        return Err(OfficeReadError::Invalid);
+                    }
+                }
+                validate_xml_element(&event, svg)?;
+                if svg && local_name(event.name().as_ref()).eq_ignore_ascii_case(b"style") {
+                    style_depth = Some(depth);
+                }
+                depth += 1;
+            }
+            Ok(Event::Empty(event)) => {
+                if depth == 0 {
+                    roots += 1;
+                    if svg && !local_name(event.name().as_ref()).eq_ignore_ascii_case(b"svg") {
+                        return Err(OfficeReadError::Invalid);
+                    }
+                }
+                validate_xml_element(&event, svg)?;
+            }
+            Ok(Event::End(_)) => {
+                if depth == 0 {
+                    return Err(OfficeReadError::Invalid);
+                }
+                depth -= 1;
+                if style_depth == Some(depth) {
+                    style_depth = None;
+                }
+            }
+            Ok(Event::Text(event)) => {
+                let text = event.decode().map_err(|_| OfficeReadError::Invalid)?;
+                if depth == 0 && !text.trim().is_empty() {
+                    return Err(OfficeReadError::Invalid);
+                }
+                if svg && style_depth.is_some() {
+                    let text = text.to_ascii_lowercase();
+                    if text.contains("url(") || text.contains("@import") {
+                        return Err(OfficeReadError::Invalid);
+                    }
+                }
+            }
+            Ok(Event::DocType(_) | Event::PI(_)) => return Err(OfficeReadError::Invalid),
+            Ok(Event::Eof) if depth == 0 && roots == 1 => return Ok(()),
+            Ok(Event::Eof) => return Err(OfficeReadError::Invalid),
+            Ok(_) => {}
+            Err(_) => return Err(OfficeReadError::Invalid),
+        }
+    }
+}
+
+fn validate_xml_element(
+    event: &quick_xml::events::BytesStart<'_>,
+    svg: bool,
+) -> Result<(), OfficeReadError> {
+    let element = local_name(event.name().as_ref()).to_ascii_lowercase();
+    if svg && (element == b"script" || element == b"foreignobject") {
+        return Err(OfficeReadError::Invalid);
+    }
+    for (key, value) in xml_attributes(event)? {
+        let value = value.trim().to_ascii_lowercase();
+        if svg && key.starts_with("on") {
+            return Err(OfficeReadError::Invalid);
+        }
+        if key == "style" && (value.contains("url(") || value.contains("@import")) {
+            return Err(OfficeReadError::Invalid);
+        }
+        if key == "href" || key == "src" {
+            let unsafe_reference = if svg {
+                !value.is_empty() && !value.starts_with('#')
+            } else {
+                is_external_reference(&value)
+            };
+            if unsafe_reference {
+                return Err(OfficeReadError::Invalid);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn is_external_reference(value: &str) -> bool {
+    let value = value.trim().to_ascii_lowercase();
+    if value.starts_with("//") {
+        return true;
+    }
+    value
+        .split_once(':')
+        .map(|(scheme, _)| {
+            !scheme.is_empty()
+                && scheme
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.'))
+        })
+        .unwrap_or(false)
+}
+
+fn extract_markup_text(xml: &str) -> Result<String, OfficeReadError> {
+    validate_xml(xml, false)?;
+    let mut reader = Reader::from_str(xml);
+    reader.config_mut().trim_text(true);
+    let mut output = String::new();
+    let mut ignored_styles = 0usize;
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(event)) => {
+                let name = local_name(event.name().as_ref()).to_ascii_lowercase();
+                if name == b"style" {
+                    ignored_styles += 1;
+                }
+            }
+            Ok(Event::End(event)) => {
+                let name = local_name(event.name().as_ref()).to_ascii_lowercase();
+                if name == b"style" {
+                    ignored_styles = ignored_styles.saturating_sub(1);
+                } else if ignored_styles == 0
+                    && name_is(
+                        name.as_slice(),
+                        &[
+                            b"p", b"div", b"li", b"h1", b"h2", b"h3", b"h4", b"h5", b"h6", b"tr",
+                        ],
+                    )
+                {
+                    push_separator(&mut output, '\n');
+                } else if ignored_styles == 0 && name_is(name.as_slice(), &[b"td", b"th"]) {
+                    push_separator(&mut output, '\t');
+                }
+            }
+            Ok(Event::Empty(event))
+                if ignored_styles == 0
+                    && local_name(event.name().as_ref()).eq_ignore_ascii_case(b"br") =>
+            {
+                push_separator(&mut output, '\n');
+            }
+            Ok(Event::Text(event)) if ignored_styles == 0 => {
+                output.push_str(
+                    event
+                        .decode()
+                        .map_err(|_| OfficeReadError::Invalid)?
+                        .as_ref(),
+                );
+            }
+            Ok(Event::CData(event)) if ignored_styles == 0 => {
+                output.push_str(
+                    event
+                        .decode()
+                        .map_err(|_| OfficeReadError::Invalid)?
+                        .as_ref(),
+                );
+            }
+            Ok(Event::Eof) => break,
+            Ok(_) => {}
+            Err(_) => return Err(OfficeReadError::Invalid),
+        }
+    }
+    Ok(output.trim().to_owned())
+}
+
+fn extract_container_sections(
+    xml: &str,
+    container: &[u8],
+    label: &str,
+) -> Result<Vec<PreviewSection>, OfficeReadError> {
+    validate_xml(xml, false)?;
+    let mut reader = Reader::from_str(xml);
+    reader.config_mut().trim_text(true);
+    let mut sections = Vec::new();
+    let mut current = None::<String>;
+    let mut total = 0;
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(event)) if local_name(event.name().as_ref()) == container => {
+                if current.is_some() {
+                    return Err(OfficeReadError::Invalid);
+                }
+                current = Some(String::new());
+            }
+            Ok(Event::End(event)) if local_name(event.name().as_ref()) == container => {
+                let text = current.take().ok_or(OfficeReadError::Invalid)?;
+                let text = text.trim().to_owned();
+                total += text.len();
+                ensure_office_total(total)?;
+                sections.push(PreviewSection {
+                    label: format!("{label} {}", sections.len() + 1),
+                    text,
+                });
+            }
+            Ok(Event::End(event)) if current.is_some() => {
+                let event_name = event.name();
+                let name = local_name(event_name.as_ref());
+                if name_is(name, &[b"p", b"h", b"table-row"]) {
+                    push_separator(current.as_mut().unwrap(), '\n');
+                } else if name == b"table-cell" {
+                    push_separator(current.as_mut().unwrap(), '\t');
+                }
+            }
+            Ok(Event::Text(event)) if current.is_some() => {
+                current.as_mut().unwrap().push_str(
+                    event
+                        .decode()
+                        .map_err(|_| OfficeReadError::Invalid)?
+                        .as_ref(),
+                );
+            }
+            Ok(Event::CData(event)) if current.is_some() => {
+                current.as_mut().unwrap().push_str(
+                    event
+                        .decode()
+                        .map_err(|_| OfficeReadError::Invalid)?
+                        .as_ref(),
+                );
+            }
+            Ok(Event::Eof) => break,
+            Ok(_) => {}
+            Err(_) => return Err(OfficeReadError::Invalid),
+        }
+    }
+    if current.is_some() {
+        return Err(OfficeReadError::Invalid);
+    }
+    Ok(sections)
 }
 
 fn extract_tagged_text(
@@ -517,12 +973,361 @@ fn push_separator(output: &mut String, separator: char) {
     }
 }
 
+fn name_is(name: &[u8], candidates: &[&[u8]]) -> bool {
+    candidates.contains(&name)
+}
+
 fn ensure_office_total(size: usize) -> Result<(), OfficeReadError> {
     if size > OFFICE_TOTAL_LIMIT {
         Err(OfficeReadError::TooLarge)
     } else {
         Ok(())
     }
+}
+
+fn email_preview(path: &Path, size: u64, document_id: &str) -> Result<PreviewContent, DomainError> {
+    if size > TEXT_LIMIT {
+        return Ok(limited(PreviewLimitReason::FileTooLarge));
+    }
+    let bytes = read_file_limited(path, TEXT_LIMIT, document_id)?;
+    let message = match String::from_utf8(bytes) {
+        Ok(message) => message,
+        Err(_) => return Ok(limited(PreviewLimitReason::InvalidContent)),
+    };
+    match parse_email(&message) {
+        Ok(sections) if !sections.is_empty() => Ok(PreviewContent::Office { sections }),
+        Ok(_) | Err(OfficeReadError::Invalid) => Ok(limited(PreviewLimitReason::InvalidContent)),
+        Err(OfficeReadError::TooLarge) => Ok(limited(PreviewLimitReason::FileTooLarge)),
+    }
+}
+
+struct EmailBudget {
+    remaining: usize,
+    part_count: usize,
+}
+
+fn parse_email(message: &str) -> Result<Vec<PreviewSection>, OfficeReadError> {
+    let (headers, body) = split_email_headers(message)?;
+    let headers = parse_email_headers(headers)?;
+    let mut sections = Vec::new();
+    let mut summary = String::new();
+    for (label, name) in [
+        ("From", "from"),
+        ("To", "to"),
+        ("Subject", "subject"),
+        ("Date", "date"),
+    ] {
+        if let Some(value) = headers.get(name) {
+            if !summary.is_empty() {
+                summary.push('\n');
+            }
+            summary.push_str(label);
+            summary.push_str(": ");
+            summary.push_str(value);
+        }
+    }
+    if !summary.is_empty() {
+        sections.push(PreviewSection {
+            label: "Headers".into(),
+            text: summary,
+        });
+    }
+
+    let mut bodies = Vec::new();
+    let mut budget = EmailBudget {
+        remaining: TEXT_LIMIT as usize,
+        part_count: 0,
+    };
+    collect_email_bodies(&headers, body, 0, &mut budget, &mut bodies)?;
+    for (index, body) in bodies.into_iter().enumerate() {
+        sections.push(PreviewSection {
+            label: format!("Body {}", index + 1),
+            text: body,
+        });
+    }
+    Ok(sections)
+}
+
+fn split_email_headers(message: &str) -> Result<(&str, &str), OfficeReadError> {
+    let split = message
+        .find("\r\n\r\n")
+        .map(|index| (index, 4))
+        .or_else(|| message.find("\n\n").map(|index| (index, 2)))
+        .ok_or(OfficeReadError::Invalid)?;
+    if split.0 > EMAIL_HEADER_LIMIT {
+        return Err(OfficeReadError::TooLarge);
+    }
+    Ok((&message[..split.0], &message[split.0 + split.1..]))
+}
+
+fn parse_email_headers(headers: &str) -> Result<BTreeMap<String, String>, OfficeReadError> {
+    let normalized = headers.replace("\r\n", "\n");
+    if normalized.contains('\r') {
+        return Err(OfficeReadError::Invalid);
+    }
+    let mut unfolded = Vec::<String>::new();
+    for line in normalized.lines() {
+        if line.starts_with([' ', '\t']) {
+            let previous = unfolded.last_mut().ok_or(OfficeReadError::Invalid)?;
+            previous.push(' ');
+            previous.push_str(line.trim());
+        } else {
+            unfolded.push(line.to_owned());
+        }
+    }
+    let mut values = BTreeMap::new();
+    for line in unfolded {
+        let (name, value) = line.split_once(':').ok_or(OfficeReadError::Invalid)?;
+        let name = name.trim().to_ascii_lowercase();
+        if name.is_empty()
+            || !name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+            || value.chars().any(char::is_control)
+        {
+            return Err(OfficeReadError::Invalid);
+        }
+        values
+            .entry(name)
+            .and_modify(|current: &mut String| {
+                current.push_str(", ");
+                current.push_str(value.trim());
+            })
+            .or_insert_with(|| value.trim().to_owned());
+    }
+    Ok(values)
+}
+
+fn collect_email_bodies(
+    headers: &BTreeMap<String, String>,
+    body: &str,
+    depth: usize,
+    budget: &mut EmailBudget,
+    output: &mut Vec<String>,
+) -> Result<(), OfficeReadError> {
+    if depth > EMAIL_NESTING_LIMIT {
+        return Err(OfficeReadError::TooLarge);
+    }
+    if is_email_attachment(headers) {
+        return Ok(());
+    }
+    let content_type = headers
+        .get("content-type")
+        .map(String::as_str)
+        .unwrap_or("text/plain");
+    let media_type = content_type
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    if media_type.starts_with("multipart/") {
+        let boundary = email_parameter(content_type, "boundary")
+            .filter(|value| !value.is_empty() && value.len() <= 70 && !value.contains(['\r', '\n']))
+            .ok_or(OfficeReadError::Invalid)?;
+        for part in split_email_multipart(body, &boundary)? {
+            budget.part_count += 1;
+            if budget.part_count > EMAIL_PART_LIMIT {
+                return Err(OfficeReadError::TooLarge);
+            }
+            let part = part.trim_matches(['\r', '\n']);
+            if part.is_empty() {
+                continue;
+            }
+            let (part_headers, part_body) = split_email_headers(part)?;
+            let part_headers = parse_email_headers(part_headers)?;
+            collect_email_bodies(&part_headers, part_body, depth + 1, budget, output)?;
+        }
+        return Ok(());
+    }
+    if media_type != "text/plain" && media_type != "text/html" {
+        return Ok(());
+    }
+    let decoded = decode_email_body(headers, body)?;
+    if decoded.len() > budget.remaining {
+        return Err(OfficeReadError::TooLarge);
+    }
+    budget.remaining -= decoded.len();
+    let text = String::from_utf8(decoded).map_err(|_| OfficeReadError::Invalid)?;
+    let text = if media_type == "text/html" {
+        email_html_text(&text)?
+    } else {
+        text.trim().to_owned()
+    };
+    if !text.is_empty() {
+        output.push(text);
+    }
+    Ok(())
+}
+
+fn split_email_multipart(body: &str, boundary: &str) -> Result<Vec<String>, OfficeReadError> {
+    let marker = format!("--{boundary}");
+    let closing_marker = format!("{marker}--");
+    let mut parts = Vec::new();
+    let mut current = None::<String>;
+    let mut closed = false;
+    for line in body.split_inclusive('\n') {
+        let delimiter = line.trim_end_matches(['\r', '\n']);
+        if delimiter == marker || delimiter == closing_marker {
+            if let Some(part) = current.take() {
+                parts.push(part);
+            }
+            if delimiter == closing_marker {
+                closed = true;
+                break;
+            }
+            current = Some(String::new());
+        } else if let Some(part) = current.as_mut() {
+            part.push_str(line);
+        }
+    }
+    if !closed {
+        return Err(OfficeReadError::Invalid);
+    }
+    Ok(parts)
+}
+
+fn email_parameter(value: &str, name: &str) -> Option<String> {
+    value.split(';').skip(1).find_map(|parameter| {
+        let (key, value) = parameter.trim().split_once('=')?;
+        key.trim()
+            .eq_ignore_ascii_case(name)
+            .then(|| value.trim().trim_matches(['"', '\'']).to_owned())
+    })
+}
+
+fn is_email_attachment(headers: &BTreeMap<String, String>) -> bool {
+    headers.get("content-disposition").is_some_and(|value| {
+        value.to_ascii_lowercase().contains("attachment")
+            || email_parameter(value, "filename").is_some()
+    }) || headers
+        .get("content-type")
+        .is_some_and(|value| email_parameter(value, "name").is_some())
+}
+
+fn decode_email_body(
+    headers: &BTreeMap<String, String>,
+    body: &str,
+) -> Result<Vec<u8>, OfficeReadError> {
+    match headers
+        .get("content-transfer-encoding")
+        .map(|value| value.trim().to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("base64") => {
+            let encoded = body
+                .bytes()
+                .filter(|byte| !byte.is_ascii_whitespace())
+                .collect::<Vec<_>>();
+            STANDARD
+                .decode(encoded)
+                .map_err(|_| OfficeReadError::Invalid)
+        }
+        Some("quoted-printable") => decode_quoted_printable(body.as_bytes()),
+        Some("7bit" | "8bit" | "binary") | None => Ok(body.as_bytes().to_vec()),
+        Some(_) => Err(OfficeReadError::Invalid),
+    }
+}
+
+fn decode_quoted_printable(bytes: &[u8]) -> Result<Vec<u8>, OfficeReadError> {
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] != b'=' {
+            decoded.push(bytes[index]);
+            index += 1;
+            continue;
+        }
+        if bytes.get(index + 1..index + 3) == Some(b"\r\n") {
+            index += 3;
+            continue;
+        }
+        if bytes.get(index + 1) == Some(&b'\n') {
+            index += 2;
+            continue;
+        }
+        let high = bytes
+            .get(index + 1)
+            .and_then(|value| hex_value(*value))
+            .ok_or(OfficeReadError::Invalid)?;
+        let low = bytes
+            .get(index + 2)
+            .and_then(|value| hex_value(*value))
+            .ok_or(OfficeReadError::Invalid)?;
+        decoded.push(high * 16 + low);
+        index += 3;
+    }
+    Ok(decoded)
+}
+
+fn hex_value(value: u8) -> Option<u8> {
+    match value {
+        b'0'..=b'9' => Some(value - b'0'),
+        b'a'..=b'f' => Some(value - b'a' + 10),
+        b'A'..=b'F' => Some(value - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn email_html_text(html: &str) -> Result<String, OfficeReadError> {
+    let lower = html.to_ascii_lowercase();
+    if lower.contains("<script")
+        || lower.contains("<style")
+        || lower.contains("url(")
+        || html_has_external_reference(&lower)
+    {
+        return Err(OfficeReadError::Invalid);
+    }
+    let mut output = String::new();
+    let mut in_tag = false;
+    for character in html.chars() {
+        match character {
+            '<' if !in_tag => in_tag = true,
+            '>' if in_tag => {
+                in_tag = false;
+                push_separator(&mut output, ' ');
+            }
+            _ if !in_tag => output.push(character),
+            _ => {}
+        }
+    }
+    if in_tag {
+        return Err(OfficeReadError::Invalid);
+    }
+    Ok(output.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+fn html_has_external_reference(html: &str) -> bool {
+    ["src", "href"].into_iter().any(|attribute| {
+        let mut remaining = html;
+        while let Some(index) = remaining.find(attribute) {
+            remaining = &remaining[index + attribute.len()..];
+            let previous = html[..html.len() - remaining.len() - attribute.len()]
+                .chars()
+                .next_back();
+            if previous.is_some_and(|character| character.is_ascii_alphanumeric()) {
+                continue;
+            }
+            let candidate = remaining.trim_start();
+            let Some(candidate) = candidate.strip_prefix('=') else {
+                continue;
+            };
+            let candidate = candidate.trim_start();
+            let quote = candidate.starts_with(['"', '\'']).then(|| &candidate[..1]);
+            let value = quote.map_or(candidate, |quote| &candidate[quote.len()..]);
+            let end = quote
+                .and_then(|quote| value.find(quote))
+                .unwrap_or_else(|| {
+                    value
+                        .find(|character: char| character.is_ascii_whitespace() || character == '>')
+                        .unwrap_or(value.len())
+                });
+            if is_external_reference(&value[..end]) {
+                return true;
+            }
+        }
+        false
+    })
 }
 
 fn limited(reason: PreviewLimitReason) -> PreviewContent {
@@ -632,16 +1437,23 @@ mod tests {
     }
 
     fn docx(body: &str) -> Vec<u8> {
+        zip_fixture(&[(
+            "word/document.xml",
+            &format!(
+                "<w:document><w:body><w:p><w:r><w:t>{body}</w:t></w:r></w:p></w:body></w:document>"
+            ),
+        )])
+    }
+
+    fn zip_fixture(entries: &[(&str, &str)]) -> Vec<u8> {
         let cursor = Cursor::new(Vec::new());
         let mut archive = ZipWriter::new(cursor);
-        archive
-            .start_file("word/document.xml", SimpleFileOptions::default())
-            .unwrap();
-        write!(
-            archive,
-            "<w:document><w:body><w:p><w:r><w:t>{body}</w:t></w:r></w:p></w:body></w:document>"
-        )
-        .unwrap();
+        for (name, body) in entries {
+            archive
+                .start_file(*name, SimpleFileOptions::default())
+                .unwrap();
+            archive.write_all(body.as_bytes()).unwrap();
+        }
         archive.finish().unwrap().into_inner()
     }
 
@@ -709,6 +1521,172 @@ mod tests {
         let (_directory, _database, service) = fixture("txt", &bytes);
         let session = service.create_session("document-a").unwrap();
         assert_eq!(session.content, limited(PreviewLimitReason::FileTooLarge));
+    }
+
+    #[test]
+    fn structured_text_and_xml_use_bounded_text_preview() {
+        for extension in ["yaml", "yml", "toml"] {
+            let (_directory, _database, service) = fixture(extension, b"key = value");
+            let session = service.create_session("document-a").unwrap();
+            assert_eq!(
+                session.content,
+                PreviewContent::Text {
+                    text: "key = value".into()
+                }
+            );
+        }
+
+        let (_directory, _database, service) = fixture("xml", b"<root><item>value</item></root>");
+        assert!(matches!(
+            service.create_session("document-a").unwrap().content,
+            PreviewContent::Text { .. }
+        ));
+        let (_directory, _database, service) = fixture("xml", b"<!DOCTYPE root><root />");
+        assert_eq!(
+            service.create_session("document-a").unwrap().content,
+            limited(PreviewLimitReason::InvalidContent)
+        );
+    }
+
+    #[test]
+    fn svg_rejects_scripts_and_external_resources() {
+        let safe =
+            br#"<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10" /></svg>"#;
+        let (_directory, _database, service) = fixture("svg", safe);
+        assert!(matches!(
+            service.create_session("document-a").unwrap().content,
+            PreviewContent::Text { .. }
+        ));
+
+        for unsafe_svg in [
+            br#"<svg><script>alert(1)</script></svg>"#.as_slice(),
+            br#"<svg><image href="https://example.com/image.png" /></svg>"#.as_slice(),
+            br#"<svg><style>@import "https://example.com/theme.css";</style></svg>"#.as_slice(),
+            br#"<html><p>not svg</p></html>"#.as_slice(),
+        ] {
+            let (_directory, _database, service) = fixture("svg", unsafe_svg);
+            assert_eq!(
+                service.create_session("document-a").unwrap().content,
+                limited(PreviewLimitReason::InvalidContent)
+            );
+        }
+    }
+
+    #[test]
+    fn odf_and_epub_extract_segmented_text() {
+        let odt = zip_fixture(&[(
+            "content.xml",
+            "<office:document><office:body><text:p>First</text:p><text:p>Second</text:p></office:body></office:document>",
+        )]);
+        let (_directory, _database, service) = fixture("odt", &odt);
+        assert_eq!(
+            service.create_session("document-a").unwrap().content,
+            PreviewContent::Office {
+                sections: vec![PreviewSection {
+                    label: "Document".into(),
+                    text: "First\nSecond".into(),
+                }]
+            }
+        );
+
+        let ods = zip_fixture(&[(
+            "content.xml",
+            "<office:document><table:table><table:table-row><table:table-cell><text:p>Cell A</text:p></table:table-cell><table:table-cell><text:p>Cell B</text:p></table:table-cell></table:table-row></table:table></office:document>",
+        )]);
+        let (_directory, _database, service) = fixture("ods", &ods);
+        assert_eq!(
+            service.create_session("document-a").unwrap().content,
+            PreviewContent::Office {
+                sections: vec![PreviewSection {
+                    label: "Sheet 1".into(),
+                    text: "Cell A\n\tCell B".into(),
+                }]
+            }
+        );
+
+        let odp = zip_fixture(&[(
+            "content.xml",
+            "<office:document><draw:page><text:p>Slide text</text:p></draw:page></office:document>",
+        )]);
+        let (_directory, _database, service) = fixture("odp", &odp);
+        assert_eq!(
+            service.create_session("document-a").unwrap().content,
+            PreviewContent::Office {
+                sections: vec![PreviewSection {
+                    label: "Slide 1".into(),
+                    text: "Slide text".into(),
+                }]
+            }
+        );
+
+        let epub = zip_fixture(&[
+            (
+                "META-INF/container.xml",
+                r#"<container><rootfiles><rootfile full-path="OPS/package.opf" /></rootfiles></container>"#,
+            ),
+            (
+                "OPS/package.opf",
+                r#"<package><manifest><item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml" /></manifest><spine><itemref idref="chapter" /></spine></package>"#,
+            ),
+            (
+                "OPS/chapter.xhtml",
+                "<html><body><h1>Chapter title</h1><p>Chapter body</p></body></html>",
+            ),
+        ]);
+        let (_directory, _database, service) = fixture("epub", &epub);
+        assert_eq!(
+            service.create_session("document-a").unwrap().content,
+            PreviewContent::Office {
+                sections: vec![PreviewSection {
+                    label: "Chapter 1".into(),
+                    text: "Chapter title\nChapter body".into(),
+                }]
+            }
+        );
+    }
+
+    #[test]
+    fn eml_decodes_text_and_skips_attachment_bodies() {
+        let message = b"From: sender@example.com\r\nSubject: Preview\r\nContent-Type: multipart/mixed; boundary=sample\r\n\r\n--sample\r\nContent-Type: text/plain\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nVisible=20body\r\n--sample\r\nContent-Type: text/plain; name=secret.txt\r\nContent-Disposition: attachment; filename=secret.txt\r\n\r\nattachment-secret\r\n--sample--\r\n";
+        let (_directory, _database, service) = fixture("eml", message);
+        assert_eq!(
+            service.create_session("document-a").unwrap().content,
+            PreviewContent::Office {
+                sections: vec![
+                    PreviewSection {
+                        label: "Headers".into(),
+                        text: "From: sender@example.com\nSubject: Preview".into(),
+                    },
+                    PreviewSection {
+                        label: "Body 1".into(),
+                        text: "Visible body".into(),
+                    },
+                ]
+            }
+        );
+
+        let external =
+            b"Content-Type: text/html\r\n\r\n<img src=\"https://example.com/pixel.png\">";
+        let (_directory, _database, service) = fixture("eml", external);
+        assert_eq!(
+            service.create_session("document-a").unwrap().content,
+            limited(PreviewLimitReason::InvalidContent)
+        );
+    }
+
+    #[test]
+    fn archive_paths_reject_traversal_and_windows_drives() {
+        assert!(safe_archive_path("OPS/chapter.xhtml"));
+        assert!(!safe_archive_path("../chapter.xhtml"));
+        assert!(!safe_archive_path("C:/chapter.xhtml"));
+        assert!(!safe_archive_path("OPS\\chapter.xhtml"));
+
+        let archive = zip_fixture(&[("../content.xml", "<document />")]);
+        let (_directory, _database, service) = fixture("odt", &archive);
+        assert_eq!(
+            service.create_session("document-a").unwrap().content,
+            limited(PreviewLimitReason::InvalidContent)
+        );
     }
 
     #[test]
