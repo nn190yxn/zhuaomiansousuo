@@ -403,9 +403,9 @@ fn resolve_archive_path(base: &Path, href: &str) -> Option<String> {
     safe_archive_path(&value).then_some(value)
 }
 
-fn epub_package(
-    xml: &str,
-) -> Result<(BTreeMap<String, (String, String)>, Vec<String>), OfficeReadError> {
+type EpubManifest = BTreeMap<String, (String, String)>;
+
+fn epub_package(xml: &str) -> Result<(EpubManifest, Vec<String>), OfficeReadError> {
     validate_xml(xml, false)?;
     let mut reader = Reader::from_str(xml);
     reader.config_mut().trim_text(true);
