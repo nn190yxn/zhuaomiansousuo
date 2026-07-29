@@ -90,22 +90,53 @@ export function BackupSettings({ onRestored, onThemeChange, theme }: BackupSetti
     try {
       const result = await commandClient.restoreIndexBackup(restorePath);
       if (result.ok) {
-        writePreferences(result.data.preferences);
-        setShortcut(result.data.preferences.globalSearchShortcut);
-        const shortcutResult = await commandClient.updateGlobalShortcut(result.data.preferences.globalSearchShortcut);
+        const currentPreferences = readPreferences();
+        const effectivePreferences = { ...result.data.preferences };
+        const warnings: string[] = [];
+        const shortcutResult = await commandClient.updateGlobalShortcut(effectivePreferences.globalSearchShortcut);
         if (shortcutResult.ok) setShortcutState(shortcutResult.data);
-        const notificationsEnabled = result.data.preferences.notificationsEnabled
-          && await ensureNotificationPermission() === "granted";
-        if (notificationsEnabled !== result.data.preferences.notificationsEnabled) {
-          updatePreferences({ notificationsEnabled });
+        if (shortcutResult.ok && shortcutResult.data.registeredShortcut) {
+          effectivePreferences.globalSearchShortcut = shortcutResult.data.registeredShortcut;
+          if (shortcutResult.data.status === "conflict") warnings.push("全局快捷键保持当前注册值");
+        } else {
+          effectivePreferences.globalSearchShortcut = currentPreferences.globalSearchShortcut;
+          warnings.push("全局快捷键保持当前设置");
         }
-        await commandClient.configureScheduledScan(
-          result.data.preferences.scanSchedule,
+        setShortcut(effectivePreferences.globalSearchShortcut);
+        const trayResult = await commandClient.configureCloseToTray(effectivePreferences.closeToTray);
+        if (trayResult.ok) effectivePreferences.closeToTray = trayResult.data;
+        else {
+          effectivePreferences.closeToTray = currentPreferences.closeToTray;
+          warnings.push("关闭到托盘保持当前设置");
+        }
+        const notificationsEnabled = effectivePreferences.notificationsEnabled
+          && await ensureNotificationPermission() === "granted";
+        const scheduleResult = await commandClient.configureScheduledScan(
+          effectivePreferences.scanSchedule,
           notificationsEnabled,
         );
+        if (scheduleResult.ok) effectivePreferences.notificationsEnabled = scheduleResult.data.notificationsEnabled;
+        else {
+          effectivePreferences.scanSchedule = currentPreferences.scanSchedule;
+          effectivePreferences.notificationsEnabled = currentPreferences.notificationsEnabled;
+          warnings.push("扫描计划与通知保持当前设置");
+        }
+        const autostartResult = await commandClient.configureAutostart(effectivePreferences.autostartEnabled);
+        if (autostartResult.ok) {
+          effectivePreferences.autostartEnabled = autostartResult.data.enabled;
+          if (autostartResult.data.lastError) warnings.push("开机自启保持系统实际状态");
+        } else {
+          effectivePreferences.autostartEnabled = currentPreferences.autostartEnabled;
+          warnings.push("开机自启保持当前设置");
+        }
+        writePreferences(effectivePreferences);
         setProductivityRevision((current) => current + 1);
-        onThemeChange(result.data.preferences.theme);
-        setFeedback({ type: "success", message: `索引已恢复，已重新校验 ${result.data.sourceCount} 个索引位置。` });
+        onThemeChange(effectivePreferences.theme);
+        const warningMessage = warnings.length > 0 ? ` ${warnings.join("；")}。` : "";
+        setFeedback({
+          type: "success",
+          message: `索引已恢复，已重新校验 ${result.data.sourceCount} 个索引位置。${warningMessage}`,
+        });
         setRestorePath(undefined);
         onRestored();
       } else {

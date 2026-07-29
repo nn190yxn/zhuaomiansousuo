@@ -5,7 +5,10 @@ use std::{
 
 use serde::Serialize;
 
-use crate::domain::models::{ScanProgress, ScanStatus};
+use crate::domain::{
+    error::{DomainError, ErrorCode},
+    models::{ScanProgress, ScanStatus},
+};
 
 #[cfg(feature = "desktop-app")]
 use tauri::AppHandle;
@@ -285,6 +288,92 @@ pub trait AutostartAdapter: Send + Sync {
     fn is_enabled(&self) -> Result<bool, String>;
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutostartState {
+    pub enabled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_error: Option<String>,
+}
+
+pub struct AutostartService {
+    adapter: Box<dyn AutostartAdapter>,
+    operation_lock: Mutex<()>,
+    last_error: Mutex<Option<String>>,
+}
+
+impl AutostartService {
+    pub fn new(adapter: impl AutostartAdapter + 'static) -> Self {
+        Self {
+            adapter: Box::new(adapter),
+            operation_lock: Mutex::new(()),
+            last_error: Mutex::new(None),
+        }
+    }
+
+    pub fn state(&self) -> Result<AutostartState, DomainError> {
+        let _operation = self
+            .operation_lock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let enabled = self.adapter.is_enabled().map_err(autostart_read_error)?;
+        let last_error = self
+            .last_error
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        Ok(AutostartState {
+            enabled,
+            last_error,
+        })
+    }
+
+    pub fn configure(&self, enabled: bool) -> Result<AutostartState, DomainError> {
+        let _operation = self
+            .operation_lock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let previous_enabled = self.adapter.is_enabled().map_err(autostart_read_error)?;
+        let update_failed = if enabled {
+            self.adapter.enable()
+        } else {
+            self.adapter.disable()
+        }
+        .is_err();
+        let actual_enabled = match self.adapter.is_enabled() {
+            Ok(actual_enabled) => actual_enabled,
+            Err(error) => {
+                if !update_failed {
+                    if previous_enabled {
+                        let _ = self.adapter.enable();
+                    } else {
+                        let _ = self.adapter.disable();
+                    }
+                }
+                return Err(autostart_read_error(error));
+            }
+        };
+        let last_error =
+            update_failed.then(|| "系统拒绝修改开机自启设置，已恢复系统中的实际状态。".to_owned());
+        *self
+            .last_error
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = last_error.clone();
+        Ok(AutostartState {
+            enabled: actual_enabled,
+            last_error,
+        })
+    }
+}
+
+fn autostart_read_error(_error: String) -> DomainError {
+    DomainError {
+        code: ErrorCode::InternalError,
+        message: "无法读取系统开机自启状态。".into(),
+        field: Some("autostartEnabled".into()),
+    }
+}
+
 #[cfg(feature = "desktop-app")]
 #[derive(Clone)]
 pub struct SystemAutostartAdapter {
@@ -332,6 +421,10 @@ mod tests {
     struct RecordingAdapter {
         operations: Arc<Mutex<Vec<String>>>,
         rejected: Arc<Mutex<Vec<String>>>,
+        autostart_enabled: Arc<Mutex<bool>>,
+        autostart_read_fails: Arc<Mutex<bool>>,
+        autostart_read_count: Arc<Mutex<usize>>,
+        autostart_fail_on_read: Arc<Mutex<Option<usize>>>,
     }
 
     impl ShortcutAdapter for RecordingAdapter {
@@ -377,6 +470,62 @@ mod tests {
                 return Err("notification unavailable".into());
             }
             Ok(())
+        }
+    }
+
+    impl AutostartAdapter for RecordingAdapter {
+        fn enable(&self) -> Result<(), String> {
+            self.operations
+                .lock()
+                .unwrap()
+                .push("autostart:enable".into());
+            if self
+                .rejected
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|value| value == "autostart:enable")
+            {
+                return Err("private system error".into());
+            }
+            *self.autostart_enabled.lock().unwrap() = true;
+            Ok(())
+        }
+
+        fn disable(&self) -> Result<(), String> {
+            self.operations
+                .lock()
+                .unwrap()
+                .push("autostart:disable".into());
+            if self
+                .rejected
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|value| value == "autostart:disable")
+            {
+                return Err("private system error".into());
+            }
+            *self.autostart_enabled.lock().unwrap() = false;
+            Ok(())
+        }
+
+        fn is_enabled(&self) -> Result<bool, String> {
+            self.operations
+                .lock()
+                .unwrap()
+                .push("autostart:read".into());
+            let read_count = {
+                let mut read_count = self.autostart_read_count.lock().unwrap();
+                *read_count += 1;
+                *read_count
+            };
+            if *self.autostart_read_fails.lock().unwrap()
+                || *self.autostart_fail_on_read.lock().unwrap() == Some(read_count)
+            {
+                return Err("private read error".into());
+            }
+            Ok(*self.autostart_enabled.lock().unwrap())
         }
     }
 
@@ -474,6 +623,84 @@ mod tests {
         assert_eq!(
             service.state().last_error.as_deref(),
             Some("系统通知发送失败。")
+        );
+    }
+
+    #[test]
+    fn autostart_updates_are_followed_by_an_authoritative_read() {
+        let adapter = RecordingAdapter::default();
+        let operations = adapter.operations.clone();
+        let service = AutostartService::new(adapter);
+
+        assert_eq!(service.state().unwrap().enabled, false);
+        assert_eq!(service.configure(true).unwrap().enabled, true);
+        assert_eq!(service.configure(false).unwrap().enabled, false);
+        assert_eq!(
+            *operations.lock().unwrap(),
+            vec![
+                "autostart:read",
+                "autostart:read",
+                "autostart:enable",
+                "autostart:read",
+                "autostart:read",
+                "autostart:disable",
+                "autostart:read",
+            ]
+        );
+    }
+
+    #[test]
+    fn rejected_autostart_update_returns_the_actual_state_and_stable_error() {
+        let adapter = RecordingAdapter::default();
+        adapter
+            .rejected
+            .lock()
+            .unwrap()
+            .push("autostart:enable".into());
+        let service = AutostartService::new(adapter);
+
+        let state = service.configure(true).unwrap();
+
+        assert!(!state.enabled);
+        assert_eq!(
+            state.last_error.as_deref(),
+            Some("系统拒绝修改开机自启设置，已恢复系统中的实际状态。")
+        );
+    }
+
+    #[test]
+    fn autostart_read_failure_uses_a_stable_domain_error() {
+        let adapter = RecordingAdapter::default();
+        *adapter.autostart_read_fails.lock().unwrap() = true;
+        let service = AutostartService::new(adapter);
+
+        let error = service.state().unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::InternalError);
+        assert_eq!(error.field.as_deref(), Some("autostartEnabled"));
+        assert_eq!(error.message, "无法读取系统开机自启状态。");
+    }
+
+    #[test]
+    fn autostart_update_rolls_back_when_the_authoritative_read_fails() {
+        let adapter = RecordingAdapter::default();
+        *adapter.autostart_fail_on_read.lock().unwrap() = Some(2);
+        let operations = adapter.operations.clone();
+        let actual_enabled = adapter.autostart_enabled.clone();
+        let service = AutostartService::new(adapter);
+
+        let error = service.configure(true).unwrap_err();
+
+        assert_eq!(error.message, "无法读取系统开机自启状态。");
+        assert!(!*actual_enabled.lock().unwrap());
+        assert_eq!(
+            *operations.lock().unwrap(),
+            vec![
+                "autostart:read",
+                "autostart:enable",
+                "autostart:read",
+                "autostart:disable",
+            ]
         );
     }
 }

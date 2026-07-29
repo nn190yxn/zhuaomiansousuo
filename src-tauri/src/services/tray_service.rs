@@ -5,12 +5,24 @@ use std::sync::{
 
 use crate::domain::models::{ScanRun, ScanStatus};
 
-#[derive(Default)]
 struct TrayLifecycle {
     available: AtomicBool,
+    close_to_tray: AtomicBool,
     exiting: AtomicBool,
     shutdown_started: AtomicBool,
     active_scans: Mutex<std::collections::HashSet<String>>,
+}
+
+impl Default for TrayLifecycle {
+    fn default() -> Self {
+        Self {
+            available: AtomicBool::new(false),
+            close_to_tray: AtomicBool::new(true),
+            exiting: AtomicBool::new(false),
+            shutdown_started: AtomicBool::new(false),
+            active_scans: Mutex::new(std::collections::HashSet::new()),
+        }
+    }
 }
 
 impl TrayLifecycle {
@@ -19,7 +31,15 @@ impl TrayLifecycle {
     }
 
     fn should_hide_on_close(&self) -> bool {
-        self.available.load(Ordering::Acquire) && !self.exiting.load(Ordering::Acquire)
+        self.available.load(Ordering::Acquire)
+            && self.close_to_tray.load(Ordering::Acquire)
+            && !self.exiting.load(Ordering::Acquire)
+    }
+
+    fn configure_close_to_tray(&self, enabled: bool) -> bool {
+        let effective = enabled && self.available.load(Ordering::Acquire);
+        self.close_to_tray.store(effective, Ordering::Release);
+        effective
     }
 
     fn request_exit(&self) {
@@ -123,6 +143,10 @@ impl TrayService {
         self.lifecycle.should_hide_on_close()
     }
 
+    pub fn configure_close_to_tray(&self, enabled: bool) -> bool {
+        self.lifecycle.configure_close_to_tray(enabled)
+    }
+
     pub fn request_exit(&self) {
         self.lifecycle.request_exit();
     }
@@ -192,8 +216,16 @@ mod tests {
     fn close_hides_only_while_the_tray_is_available_and_exit_is_not_requested() {
         let lifecycle = TrayLifecycle::default();
         assert!(!lifecycle.should_hide_on_close());
+        assert!(!lifecycle.configure_close_to_tray(true));
 
         lifecycle.set_available(true);
+        assert!(lifecycle.configure_close_to_tray(true));
+        assert!(lifecycle.should_hide_on_close());
+
+        lifecycle.configure_close_to_tray(false);
+        assert!(!lifecycle.should_hide_on_close());
+
+        lifecycle.configure_close_to_tray(true);
         assert!(lifecycle.should_hide_on_close());
 
         lifecycle.request_exit();

@@ -6,6 +6,15 @@ pub mod services;
 
 pub use domain::error::{CommandResult, DomainError, ErrorCode};
 
+fn should_start_hidden<I, S>(args: I) -> bool
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    args.into_iter()
+        .any(|argument| argument.as_ref() == "--hidden")
+}
+
 #[cfg(feature = "desktop-app")]
 pub fn run() {
     if let Err(message) = run_desktop() {
@@ -36,6 +45,7 @@ fn run_desktop() -> Result<(), String> {
     let comparison_service = services::ComparisonService::new(database.clone());
     let recycle_service = Arc::new(services::RecycleBinService::new(database));
     let tray_service = services::TrayService::new();
+    let start_hidden = should_start_hidden(std::env::args());
 
     let app = tauri::Builder::default()
         .manage(scan_coordinator)
@@ -44,14 +54,19 @@ fn run_desktop() -> Result<(), String> {
         .manage(comparison_service)
         .manage(recycle_service)
         .manage(tray_service)
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.show();
-                let _ = window.unminimize();
-                let _ = window.set_focus();
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if !should_start_hidden(args) {
+                show_main_window(app);
             }
         }))
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::all()
+                        .difference(tauri_plugin_window_state::StateFlags::VISIBLE),
+                )
+                .build(),
+        )
         .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -85,10 +100,10 @@ fn run_desktop() -> Result<(), String> {
                 }
             }
         })
-        .setup(|app| {
+        .setup(move |app| {
             let coordinator = app.state::<Arc<services::ScanCoordinator>>();
             let tray = app.state::<Arc<services::TrayService>>();
-            let _ = tray.install(app.handle(), Arc::clone(&coordinator));
+            let tray_available = tray.install(app.handle(), Arc::clone(&coordinator)).is_ok();
             let shortcut_service = Arc::new(services::ShortcutService::new(
                 services::SystemShortcutAdapter::new(app.handle().clone()),
             ));
@@ -98,6 +113,10 @@ fn run_desktop() -> Result<(), String> {
                 services::SystemNotificationAdapter::new(app.handle().clone()),
             ));
             app.manage(notification_service);
+            let autostart_service = Arc::new(services::AutostartService::new(
+                services::SystemAutostartAdapter::new(app.handle().clone()),
+            ));
+            app.manage(autostart_service);
             services::SourceService::new(coordinator.database()).list_sources()?;
             let progress_sink = commands::indexing::progress_sink(app.handle().clone());
             let scheduler =
@@ -111,6 +130,9 @@ fn run_desktop() -> Result<(), String> {
             }
             let watcher = app.state::<Arc<services::WatchService>>();
             watcher.sync_sources()?;
+            if !start_hidden || !tray_available {
+                show_main_window(app.handle());
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -123,6 +145,9 @@ fn run_desktop() -> Result<(), String> {
             commands::backup::restore_index_backup,
             commands::desktop::get_shortcut_state,
             commands::desktop::update_global_shortcut,
+            commands::desktop::get_autostart_state,
+            commands::desktop::configure_autostart,
+            commands::desktop::configure_close_to_tray,
             commands::desktop::configure_scheduled_scan,
             commands::desktop::get_scheduled_scan_state,
             commands::health::health,
@@ -165,6 +190,17 @@ fn run_desktop() -> Result<(), String> {
 }
 
 #[cfg(feature = "desktop-app")]
+fn show_main_window(app: &tauri::AppHandle) {
+    use tauri::Manager;
+
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+#[cfg(feature = "desktop-app")]
 fn shutdown_desktop(app: &tauri::AppHandle) {
     use std::sync::Arc;
 
@@ -202,6 +238,21 @@ fn show_startup_error(message: &str) {
             PCWSTR(title.as_ptr()),
             MB_OK | MB_ICONERROR,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_start_hidden;
+
+    #[test]
+    fn startup_mode_only_accepts_the_exact_hidden_argument() {
+        assert!(should_start_hidden(["document-index.exe", "--hidden"]));
+        assert!(!should_start_hidden(["document-index.exe"]));
+        assert!(!should_start_hidden([
+            "document-index.exe",
+            "--hidden-window"
+        ]));
     }
 }
 

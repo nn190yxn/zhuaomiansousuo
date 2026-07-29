@@ -5,11 +5,14 @@ use tauri::State;
 
 use crate::{
     services::{
-        NotificationService, ScanSchedule, ScanScheduler, ScheduledScanState,
-        ShortcutRegistrationState, ShortcutService,
+        AutostartService, AutostartState, NotificationService, ScanSchedule, ScanScheduler,
+        ScheduledScanState, ShortcutRegistrationState, ShortcutService,
     },
     CommandResult,
 };
+
+#[cfg(feature = "desktop-app")]
+use crate::services::TrayService;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -34,6 +37,36 @@ pub fn update_global_shortcut(
     service: State<'_, Arc<ShortcutService>>,
 ) -> CommandResult<ShortcutRegistrationState> {
     CommandResult::success(service.register(&shortcut), 0)
+}
+
+#[tauri::command]
+pub fn get_autostart_state(
+    service: State<'_, Arc<AutostartService>>,
+) -> CommandResult<AutostartState> {
+    match service.state() {
+        Ok(state) => CommandResult::success(state, 0),
+        Err(error) => CommandResult::failure(error),
+    }
+}
+
+#[tauri::command]
+pub fn configure_autostart(
+    enabled: bool,
+    service: State<'_, Arc<AutostartService>>,
+) -> CommandResult<AutostartState> {
+    match service.configure(enabled) {
+        Ok(state) => CommandResult::success(state, 0),
+        Err(error) => CommandResult::failure(error),
+    }
+}
+
+#[cfg(feature = "desktop-app")]
+#[tauri::command]
+pub fn configure_close_to_tray(
+    enabled: bool,
+    service: State<'_, Arc<TrayService>>,
+) -> CommandResult<bool> {
+    CommandResult::success(service.configure_close_to_tray(enabled), 0)
 }
 
 #[tauri::command]

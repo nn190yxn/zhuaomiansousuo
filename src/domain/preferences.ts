@@ -38,6 +38,11 @@ export interface ShortcutRegistrationState {
   requestedShortcut: string;
 }
 
+export interface AutostartState {
+  enabled: boolean;
+  lastError?: string;
+}
+
 export interface DesktopAutomationState {
   nextScheduledScanAt?: string;
   lastSkippedReason?: string;

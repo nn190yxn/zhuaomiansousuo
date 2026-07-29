@@ -7,7 +7,7 @@ import { SearchWorkspace } from "../features/search/SearchWorkspace";
 import type { SearchWorkspaceHandle } from "../features/search/SearchWorkspace";
 import { BackupSettings } from "../features/settings/BackupSettings";
 import { IndexStatisticsDashboard } from "../features/statistics/IndexStatisticsDashboard";
-import { readPreferences } from "../features/settings/productivityPreference";
+import { readPreferences, updatePreferences } from "../features/settings/productivityPreference";
 import { readTheme, saveTheme } from "../features/settings/themePreference";
 import type { AppTheme } from "../features/settings/themePreference";
 import { SourceManager } from "../features/sources/SourceManager";
@@ -102,12 +102,29 @@ export function App() {
       if (active) stopFocusListening = unlisten;
       else unlisten();
     }).catch(() => {});
-    const preferences = readPreferences();
-    void commandClient.updateGlobalShortcut(preferences.globalSearchShortcut);
-    void isNotificationPermissionGranted().then((permissionGranted) => commandClient.configureScheduledScan(
-      preferences.scanSchedule,
-      preferences.notificationsEnabled && permissionGranted,
-    ));
+    const applyDesktopPreferences = async () => {
+      const preferences = readPreferences();
+      const shortcutResult = await commandClient.updateGlobalShortcut(preferences.globalSearchShortcut);
+      if (shortcutResult.ok && shortcutResult.data.registeredShortcut) {
+        updatePreferences({ globalSearchShortcut: shortcutResult.data.registeredShortcut });
+      }
+      await commandClient.configureCloseToTray(preferences.closeToTray);
+      const permissionGranted = await isNotificationPermissionGranted();
+      await commandClient.configureScheduledScan(
+        preferences.scanSchedule,
+        preferences.notificationsEnabled && permissionGranted,
+      );
+      const autostartResult = await commandClient.getAutostartState();
+      const currentPreferences = readPreferences();
+      if (
+        autostartResult.ok
+        && currentPreferences.autostartEnabled === preferences.autostartEnabled
+        && autostartResult.data.enabled !== preferences.autostartEnabled
+      ) {
+        updatePreferences({ autostartEnabled: autostartResult.data.enabled });
+      }
+    };
+    void applyDesktopPreferences();
 
     return () => {
       active = false;

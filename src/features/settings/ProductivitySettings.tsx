@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { DesktopAutomationState, ScanSchedule } from "../../domain/preferences";
 import { commandClient } from "../../lib/commandClient";
@@ -15,12 +15,29 @@ export function ProductivitySettings() {
   const [localTime, setLocalTime] = useState(initialSchedule.enabled && initialSchedule.mode === "daily" ? initialSchedule.localTime : "09:00");
   const [intervalHours, setIntervalHours] = useState<6 | 12 | 24>(initialSchedule.enabled && initialSchedule.mode === "interval" ? initialSchedule.intervalHours : 12);
   const [notificationsEnabled, setNotificationsEnabled] = useState(initialPreferences.notificationsEnabled);
+  const [closeToTray, setCloseToTray] = useState(initialPreferences.closeToTray);
+  const [autostartEnabled, setAutostartEnabled] = useState(initialPreferences.autostartEnabled);
   const [runtimeState, setRuntimeState] = useState<DesktopAutomationState>();
   const [feedback, setFeedback] = useState<string>();
+  const [desktopFeedback, setDesktopFeedback] = useState<string>();
+  const autostartRequestRevision = useRef(0);
 
   useEffect(() => {
     void commandClient.getScheduledScanState().then((result) => {
       if (result.ok) setRuntimeState(result.data);
+    });
+    const requestRevision = ++autostartRequestRevision.current;
+    void commandClient.getAutostartState().then((result) => {
+      if (requestRevision !== autostartRequestRevision.current) return;
+      if (!result.ok) {
+        setDesktopFeedback(result.error.message);
+        return;
+      }
+      setAutostartEnabled(result.data.enabled);
+      if (initialPreferences.autostartEnabled !== result.data.enabled) {
+        updatePreferences({ autostartEnabled: result.data.enabled });
+      }
+      if (result.data.lastError) setDesktopFeedback(result.data.lastError);
     });
   }, []);
 
@@ -54,8 +71,33 @@ export function ProductivitySettings() {
     setFeedback(permissionFeedback ?? "扫描计划设置已应用。");
   }
 
+  async function applyDesktopSettings() {
+    const requestRevision = ++autostartRequestRevision.current;
+    setDesktopFeedback(undefined);
+    const trayResult = await commandClient.configureCloseToTray(closeToTray);
+    if (!trayResult.ok) {
+      setDesktopFeedback("无法更新关闭到托盘设置。");
+      return;
+    }
+    const autostartResult = await commandClient.configureAutostart(autostartEnabled);
+    if (requestRevision !== autostartRequestRevision.current) return;
+    if (!autostartResult.ok) {
+      updatePreferences({ closeToTray: trayResult.data });
+      setDesktopFeedback(autostartResult.error.message);
+      return;
+    }
+    setCloseToTray(trayResult.data);
+    setAutostartEnabled(autostartResult.data.enabled);
+    updatePreferences({
+      closeToTray: trayResult.data,
+      autostartEnabled: autostartResult.data.enabled,
+    });
+    setDesktopFeedback(autostartResult.data.lastError ?? "桌面启动设置已应用。");
+  }
+
   return (
-    <section className="backup-section" aria-labelledby="scan-schedule-title">
+    <>
+      <section className="backup-section" aria-labelledby="scan-schedule-title">
       <div className="backup-section-heading">
         <div>
           <p className="eyebrow">自动维护</p>
@@ -105,7 +147,32 @@ export function ProductivitySettings() {
         <button onClick={() => void applySettings()} type="button">应用扫描计划</button>
       </div>
       {feedback && <p role="status">{feedback}</p>}
-    </section>
+      </section>
+      <section className="backup-section" aria-labelledby="desktop-startup-title">
+        <div className="backup-section-heading">
+          <div>
+            <p className="eyebrow">桌面启动</p>
+            <h3 id="desktop-startup-title">登录启动与窗口关闭</h3>
+          </div>
+          <span>{autostartEnabled ? "自启已启用" : "自启已关闭"}</span>
+        </div>
+        <p className="backup-description">可在登录 Windows 后隐藏主窗口并驻留托盘，也可决定关闭主窗口时是否继续后台索引。</p>
+        <div className="productivity-grid">
+          <label className="toggle-field">
+            <input checked={autostartEnabled} onChange={(event) => setAutostartEnabled(event.target.checked)} type="checkbox" />
+            <span>登录 Windows 后自动启动</span>
+          </label>
+          <label className="toggle-field">
+            <input checked={closeToTray} onChange={(event) => setCloseToTray(event.target.checked)} type="checkbox" />
+            <span>关闭主窗口时最小化到托盘</span>
+          </label>
+        </div>
+        <div className="backup-actions">
+          <button onClick={() => void applyDesktopSettings()} type="button">应用桌面启动设置</button>
+        </div>
+        {desktopFeedback && <p role="status">{desktopFeedback}</p>}
+      </section>
+    </>
   );
 }
 

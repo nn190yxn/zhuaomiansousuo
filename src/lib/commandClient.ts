@@ -34,6 +34,9 @@ export const commandClient = {
   restoreIndexBackup: (path: string) => invokeCommand("restore_index_backup", { path }),
   getShortcutState: () => invokeCommand("get_shortcut_state"),
   updateGlobalShortcut: (shortcut: string) => invokeCommand("update_global_shortcut", { shortcut }),
+  getAutostartState: () => invokeCommand("get_autostart_state"),
+  configureAutostart: (enabled: boolean) => invokeCommand("configure_autostart", { enabled }),
+  configureCloseToTray: (enabled: boolean) => invokeCommand("configure_close_to_tray", { enabled }),
   configureScheduledScan: (
     schedule: CommandContract["configure_scheduled_scan"]["args"]["schedule"],
     notificationsEnabled: boolean,

@@ -94,6 +94,18 @@ describe("commandClient", () => {
     });
   });
 
+  it("maps desktop startup settings to their command contracts", async () => {
+    vi.mocked(invoke).mockResolvedValue({ ok: true, data: {}, version: 0 });
+
+    await commandClient.getAutostartState();
+    await commandClient.configureAutostart(true);
+    await commandClient.configureCloseToTray(false);
+
+    expect(invoke).toHaveBeenNthCalledWith(1, "get_autostart_state", undefined);
+    expect(invoke).toHaveBeenNthCalledWith(2, "configure_autostart", { enabled: true });
+    expect(invoke).toHaveBeenNthCalledWith(3, "configure_close_to_tray", { enabled: false });
+  });
+
   it("maps topic organization arguments to their command contracts", async () => {
     vi.mocked(invoke).mockResolvedValue({ ok: true, data: {}, version: 3 });
 

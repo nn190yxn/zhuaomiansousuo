@@ -33,6 +33,21 @@ vi.mock("../../lib/commandClient", () => ({
       data: { notificationsEnabled: false },
       version: 0,
     }),
+    getAutostartState: vi.fn().mockResolvedValue({
+      ok: true,
+      data: { enabled: false },
+      version: 0,
+    }),
+    configureAutostart: vi.fn().mockImplementation(async (enabled: boolean) => ({
+      ok: true as const,
+      data: { enabled },
+      version: 0,
+    })),
+    configureCloseToTray: vi.fn().mockImplementation(async (enabled: boolean) => ({
+      ok: true as const,
+      data: enabled,
+      version: 0,
+    })),
   },
 }));
 
@@ -110,6 +125,12 @@ describe("BackupSettings", () => {
     expect(window.localStorage.getItem("document-index.workspace-split")).toBe("61");
     expect(appearanceProps.onThemeChange).toHaveBeenCalledWith("minimal");
     expect(onRestored).toHaveBeenCalledOnce();
+    expect(vi.mocked(commandClient.updateGlobalShortcut).mock.invocationCallOrder[0])
+      .toBeLessThan(vi.mocked(commandClient.configureCloseToTray).mock.invocationCallOrder[0]);
+    expect(vi.mocked(commandClient.configureCloseToTray).mock.invocationCallOrder[0])
+      .toBeLessThan(vi.mocked(commandClient.configureScheduledScan).mock.invocationCallOrder[0]);
+    expect(vi.mocked(commandClient.configureScheduledScan).mock.invocationCallOrder[0])
+      .toBeLessThan(vi.mocked(commandClient.configureAutostart).mock.invocationCallOrder[0]);
   });
 
   it("leaves the current index unchanged when backup validation fails", async () => {

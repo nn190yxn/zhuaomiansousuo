@@ -26,6 +26,7 @@ import type {
 } from "./models";
 import type {
   BackupPreferences,
+  AutostartState,
   DesktopAutomationState,
   ScanSchedule,
   ShortcutRegistrationState,
@@ -77,6 +78,9 @@ export interface CommandContract {
   restore_index_backup: { args: { path: string }; output: BackupRestoreResult };
   get_shortcut_state: { args: undefined; output: ShortcutRegistrationState };
   update_global_shortcut: { args: { shortcut: string }; output: ShortcutRegistrationState };
+  get_autostart_state: { args: undefined; output: AutostartState };
+  configure_autostart: { args: { enabled: boolean }; output: AutostartState };
+  configure_close_to_tray: { args: { enabled: boolean }; output: boolean };
   configure_scheduled_scan: { args: { schedule: ScanSchedule; notificationsEnabled: boolean }; output: DesktopAutomationState };
   get_scheduled_scan_state: { args: undefined; output: DesktopAutomationState };
   list_sources: { args: undefined; output: IndexSource[] };

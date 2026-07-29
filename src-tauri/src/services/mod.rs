@@ -25,9 +25,9 @@ pub use backup_service::{
 pub use batch_file_service::BatchFileService;
 pub use comparison_service::ComparisonService;
 pub use desktop_integration::{
-    AutostartAdapter, NotificationAdapter, NotificationService, NotificationState, ShortcutAdapter,
-    ShortcutRegistrationState, ShortcutRegistrationStatus, ShortcutService,
-    DEFAULT_GLOBAL_SEARCH_SHORTCUT,
+    AutostartAdapter, AutostartService, AutostartState, NotificationAdapter, NotificationService,
+    NotificationState, ShortcutAdapter, ShortcutRegistrationState, ShortcutRegistrationStatus,
+    ShortcutService, DEFAULT_GLOBAL_SEARCH_SHORTCUT,
 };
 #[cfg(feature = "desktop-app")]
 pub use desktop_integration::{

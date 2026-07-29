@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ScanProgress } from "../domain/models";
 import { commandClient } from "../lib/commandClient";
+import { updatePreferences } from "../features/settings/productivityPreference";
 import { App } from "./App";
 
 const source = {
@@ -102,6 +103,21 @@ vi.mock("../lib/commandClient", () => ({
       data: { notificationsEnabled: true },
       version: 0,
     }),
+    getAutostartState: vi.fn().mockResolvedValue({
+      ok: true,
+      data: { enabled: false },
+      version: 0,
+    }),
+    configureAutostart: vi.fn().mockResolvedValue({
+      ok: true,
+      data: { enabled: false },
+      version: 0,
+    }),
+    configureCloseToTray: vi.fn().mockResolvedValue({
+      ok: true,
+      data: true,
+      version: 0,
+    }),
   },
 }));
 
@@ -118,6 +134,25 @@ describe("App", () => {
     window.localStorage.clear();
     document.documentElement.removeAttribute("data-theme");
     vi.mocked(commandClient.listSources).mockResolvedValue({ ok: true, data: [source], version: 3 });
+    vi.mocked(commandClient.getAutostartState).mockResolvedValue({
+      ok: true,
+      data: { enabled: false },
+      version: 0,
+    });
+  });
+
+  it("does not let a stale startup read overwrite a newer autostart preference", async () => {
+    let resolveAutostart!: (result: Awaited<ReturnType<typeof commandClient.getAutostartState>>) => void;
+    vi.mocked(commandClient.getAutostartState).mockReturnValue(new Promise((resolve) => {
+      resolveAutostart = resolve;
+    }));
+    render(<App />);
+    await waitFor(() => expect(commandClient.getAutostartState).toHaveBeenCalled());
+    updatePreferences({ autostartEnabled: true });
+
+    await act(async () => resolveAutostart({ ok: true, data: { enabled: false }, version: 0 }));
+
+    expect(JSON.parse(window.localStorage.getItem("document-index.preferences") ?? "{}").autostartEnabled).toBe(true);
   });
 
   it("switches themes immediately and persists the selection", async () => {
