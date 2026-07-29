@@ -632,9 +632,9 @@ mod tests {
         let operations = adapter.operations.clone();
         let service = AutostartService::new(adapter);
 
-        assert_eq!(service.state().unwrap().enabled, false);
-        assert_eq!(service.configure(true).unwrap().enabled, true);
-        assert_eq!(service.configure(false).unwrap().enabled, false);
+        assert!(!service.state().unwrap().enabled);
+        assert!(service.configure(true).unwrap().enabled);
+        assert!(!service.configure(false).unwrap().enabled);
         assert_eq!(
             *operations.lock().unwrap(),
             vec![
