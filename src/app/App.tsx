@@ -37,7 +37,7 @@ const NAVIGATION: Array<{
   { id: "organize", label: "待整理", index: "03", title: "检查需要人工确认的归组", description: "处理低置信度主题和系统生成的合并建议。" },
   { id: "sources", label: "索引位置", index: "04", title: "管理应用可以扫描的位置", description: "添加、暂停或刷新本地磁盘与目录。" },
   { id: "statistics", label: "统计", index: "05", title: "看清索引构成与健康状态", description: "检查来源、格式、状态与归组置信度。" },
-  { id: "settings", label: "设置", index: "06", title: "调整资料索引偏好", description: "管理文件类型、排序与本地数据设置。" },
+  { id: "settings", label: "设置", index: "06", title: "调整知档偏好", description: "管理文件类型、排序与本地数据设置。" },
 ];
 
 export function App() {
@@ -189,7 +189,7 @@ export function App() {
           <span className="brand-mark" aria-hidden="true">DI</span>
           <div>
             <p className="eyebrow">本地归档</p>
-            <h1>资料索引</h1>
+            <h1>知档</h1>
           </div>
         </div>
         <nav aria-label="主导航">

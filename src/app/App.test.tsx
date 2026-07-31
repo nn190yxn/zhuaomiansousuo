@@ -171,7 +171,7 @@ describe("App", () => {
   it("renders the desktop shell and reports a ready backend", async () => {
     render(<App />);
 
-    expect(screen.getByRole("heading", { name: "资料索引" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "知档" })).toBeInTheDocument();
     expect(await screen.findByText("本地索引服务已就绪")).toBeInTheDocument();
     expect(await screen.findByText("1,248")).toBeInTheDocument();
     expect(screen.getByText("416")).toBeInTheDocument();
@@ -209,7 +209,7 @@ describe("App", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /设置/ }));
     await screen.findByText("已注册");
-    expect(screen.getByRole("heading", { name: "调整资料索引偏好" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "调整知档偏好" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "导出备份" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "从备份恢复" })).toBeInTheDocument();
   });

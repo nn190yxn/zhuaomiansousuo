@@ -203,14 +203,14 @@ impl NotificationService {
     pub fn handle_progress(&self, progress: &ScanProgress) {
         let (title, body) = match progress.run.status {
             ScanStatus::Completed => (
-                "资料索引扫描完成",
+                "知档扫描完成",
                 format!(
                     "已处理 {} 项，失败 {} 项。",
                     progress.run.processed_count, progress.run.failure_count
                 ),
             ),
             ScanStatus::Failed => (
-                "资料索引扫描失败",
+                "知档扫描失败",
                 format!(
                     "已处理 {} 项，失败 {} 项。",
                     progress.run.processed_count, progress.run.failure_count
@@ -614,7 +614,7 @@ mod tests {
             .rejected
             .lock()
             .unwrap()
-            .push("资料索引扫描失败".into());
+            .push("知档扫描失败".into());
         let service = NotificationService::new(adapter);
         service.configure(true);
 

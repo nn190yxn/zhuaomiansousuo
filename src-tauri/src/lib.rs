@@ -34,10 +34,10 @@ fn run_desktop() -> Result<(), String> {
         .ok_or_else(|| "无法确定当前用户的应用数据目录。".to_owned())?
         .join(&context.config().identifier);
     std::fs::create_dir_all(&app_data_dir)
-        .map_err(|_| "无法创建资料索引的本地数据目录。请检查磁盘空间和目录权限。".to_owned())?;
+        .map_err(|_| "无法创建知档的本地数据目录。请检查磁盘空间和目录权限。".to_owned())?;
     let database = Arc::new(
         database::Database::open(app_data_dir.join("document-index.sqlite3"))
-            .map_err(|_| "无法打开资料索引数据库。请检查磁盘空间和数据目录权限。".to_owned())?,
+            .map_err(|_| "无法打开知档数据库。请检查磁盘空间和数据目录权限。".to_owned())?,
     );
     let scan_coordinator = services::ScanCoordinator::new(database.clone());
     let watch_service = services::WatchService::new(scan_coordinator.clone());
@@ -180,7 +180,7 @@ fn run_desktop() -> Result<(), String> {
             commands::preview::open_recycle_bin,
         ])
         .build(context)
-        .map_err(|_| "资料索引桌面窗口启动失败。".to_owned())?;
+        .map_err(|_| "知档桌面窗口启动失败。".to_owned())?;
     app.run(|app, event| {
         if matches!(event, tauri::RunEvent::ExitRequested { .. }) {
             shutdown_desktop(app);
@@ -227,7 +227,7 @@ fn show_startup_error(message: &str) {
         .encode_wide()
         .chain(std::iter::once(0))
         .collect::<Vec<_>>();
-    let title = std::ffi::OsStr::new("资料索引启动失败")
+    let title = std::ffi::OsStr::new("知档启动失败")
         .encode_wide()
         .chain(std::iter::once(0))
         .collect::<Vec<_>>();

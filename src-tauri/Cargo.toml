@@ -1,7 +1,7 @@
 [package]
 name = "document-index"
 version = "0.2.0"
-description = "A local metadata index for Windows documents"
+description = "知档 — 本地文档元数据索引与智能归组工具"
 authors = ["Document Index"]
 edition = "2021"
 rust-version = "1.77.2"

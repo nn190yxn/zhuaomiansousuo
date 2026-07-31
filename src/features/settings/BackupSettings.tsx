@@ -9,7 +9,7 @@ import { ProductivitySettings } from "./ProductivitySettings";
 import { readPreferences, updatePreferences, writePreferences } from "./productivityPreference";
 import type { AppTheme } from "./themePreference";
 
-const JSON_FILTER = [{ name: "资料索引备份", extensions: ["json"] }];
+const JSON_FILTER = [{ name: "知档备份", extensions: ["json"] }];
 
 interface BackupSettingsProps {
   onRestored: () => void;
@@ -48,7 +48,7 @@ export function BackupSettings({ onRestored, onThemeChange, theme }: BackupSetti
     let path: string | null;
     try {
       path = await save({
-        title: "导出资料索引备份",
+        title: "导出知档备份",
         defaultPath: "document-index-backup.json",
         filters: JSON_FILTER,
       });
@@ -71,7 +71,7 @@ export function BackupSettings({ onRestored, onThemeChange, theme }: BackupSetti
     let path: string | string[] | null;
     try {
       path = await open({
-        title: "恢复资料索引备份",
+        title: "恢复知档备份",
         directory: false,
         multiple: false,
         filters: JSON_FILTER,
@@ -152,7 +152,7 @@ export function BackupSettings({ onRestored, onThemeChange, theme }: BackupSetti
       <header className="backup-settings-header">
         <div>
           <p className="eyebrow">资料台账 / 05</p>
-          <h2 id="workspace-title">调整资料索引偏好</h2>
+          <h2 id="workspace-title">调整知档偏好</h2>
           <p>备份保存索引源、主题关系、文档元数据、人工归组规则、扩展名规则和界面偏好。</p>
         </div>
         <span className="local-badge">JSON / 本机文件</span>
@@ -168,7 +168,7 @@ export function BackupSettings({ onRestored, onThemeChange, theme }: BackupSetti
           </div>
           <span>{shortcutState?.status === "conflict" ? "快捷键冲突" : shortcutState?.status === "registered" ? "已注册" : "等待注册"}</span>
         </div>
-        <p className="backup-description">在其他窗口工作时也可唤起资料索引，并直接聚焦搜索框。</p>
+        <p className="backup-description">在其他窗口工作时也可唤起知档，并直接聚焦搜索框。</p>
         <div className="backup-actions">
           <label>
             <span>组合键</span>

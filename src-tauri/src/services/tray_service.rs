@@ -96,7 +96,7 @@ impl TrayService {
         let mut builder = TrayIconBuilder::with_id(TRAY_ID)
             .menu(&menu)
             .show_menu_on_left_click(false)
-            .tooltip("资料索引")
+            .tooltip("知档")
             .on_menu_event(move |app, event| {
                 if event.id() == SHOW_MENU_ID {
                     show_main_window(app);
