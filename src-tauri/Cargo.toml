@@ -1,6 +1,6 @@
 [package]
 name = "document-index"
-version = "0.2.0"
+version = "0.2.1"
 description = "知档 — 本地文档元数据索引与智能归组工具"
 authors = ["Document Index"]
 edition = "2021"
